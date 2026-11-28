@@ -1,0 +1,49 @@
+{
+  "name": "endless-production-line-ts",
+  "version": "0.0.1",
+  "description": "无尽产线：回合制卡牌式产线经营小游戏（Vite + TypeScript + Electron，中英双语）",
+  "author": "wanlylgt",
+  "license": "MIT",
+  "repository": "https://gitee.com/wanlylgt/R7--endless_production_line_ts",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "electron:dev": "node scripts/dev-electron.cjs",
+    "electron:start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win portable",
+    "dist:nsis": "npm run build && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  },
+  "build": {
+    "appId": "com.workbuddy.endlessproductionline",
+    "productName": "无尽产线",
+    "asar": true,
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "EndlessProductionLine-${version}.${ext}"
+    }
+  }
+}

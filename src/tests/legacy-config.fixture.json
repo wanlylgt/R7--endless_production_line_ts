@@ -1,0 +1,76 @@
+{
+  "counts": {
+    "resources": 19,
+    "tileTypes": 9,
+    "facilities": 18,
+    "attachments": 37,
+    "techs": 51,
+    "achievements": 17,
+    "orderCatalog": 17,
+    "events": 18,
+    "talentNodes": 48
+  },
+  "keys": [
+    "version",
+    "saveKey",
+    "handLimit",
+    "logLimit",
+    "cards",
+    "start",
+    "balance",
+    "resources",
+    "tileTypes",
+    "map",
+    "facilities",
+    "attachments",
+    "decks",
+    "techs",
+    "techTree",
+    "market",
+    "orders",
+    "monopoly",
+    "victoryDay",
+    "endless",
+    "contracts",
+    "resCategories",
+    "achievements",
+    "talents",
+    "eras",
+    "fatigue",
+    "events"
+  ],
+  "trade": {
+    "name": "贸易站",
+    "mark": "贸",
+    "color": "#0ea5e9",
+    "tileTypes": null,
+    "inputOptions": [
+      "food",
+      "cloth",
+      "furniture",
+      "tool",
+      "machine"
+    ],
+    "inputCount": 3,
+    "sellGoods": [
+      "food",
+      "cloth",
+      "furniture",
+      "tool",
+      "machine"
+    ],
+    "premium": 0,
+    "upkeep": 0,
+    "desc": "自动出售食物/布料/家具/工具/机械：每件按市场实时卖价结算，免维护费（最多 3 件/回合）"
+  },
+  "samplePrices": {
+    "wood": 1,
+    "machine": 13
+  },
+  "balance": {
+    "fatigueRecover": 1,
+    "endlessCap": 30,
+    "rushBreach": 50
+  }
+}
+

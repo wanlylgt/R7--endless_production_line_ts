@@ -1,3 +1,83 @@
+# Endless Production Line (R7) — Vite + TypeScript build
+
+A turn-based, card-driven production-chain management game. You draw facility cards, place them on a hex-free tile map, produce and trade resources, survive events, unlock tech and talents, and settle your economy at the end of every turn.
+
+This is the modularised build of the original single-file prototype. All source lives under `src/` and the project can be packaged into a standalone Windows portable executable.
+
+Chinese version: [README.md](./README.md)
+
+## Quick start
+
+```powershell
+npm install
+npm run dev            # browser dev server (http://127.0.0.1:5173)
+npm test               # Vitest logic regression
+npm run build          # tsc --noEmit + vite build → dist/
+npm run electron:dev   # Electron window in dev mode
+npm run electron:start # launch Electron on top of a fresh build
+npm run dist           # build + package Windows portable exe → release/
+```
+
+Requirements: Node.js 18+ on Windows (the packaging step uses `electron-builder`).
+
+## Packaging (Windows portable exe)
+
+```powershell
+npm run dist       # → release/EndlessProductionLine-<version>.exe (single file, ~120 MB)
+npm run dist:nsis  # optional: NSIS installer in release/
+```
+
+- The artifact is a **single-file portable build**. Double-click and play; it self-extracts into `%TEMP%`, the first launch takes 3–5 seconds (covered by the splash screen), and everything is cleaned up on exit. Nothing is written to the registry.
+- **Starts fullscreen by default** (`fullscreen: true` in `electron/main.cjs`). The **Display** group at the top of the settings panel switches between *Fullscreen* and *Windowed*; the choice is persisted in `epl.settings.display` and reused on next launch. In a browser (`npm run dev`) there is no Electron main process, so the toggle degrades to the Fullscreen API and only works after a user click.
+- **Quitting**: the last item on the main menu is *Quit Game*; in-game, press `Esc` (a confirm dialog appears first; if a settings/save/tech overlay is open, `Esc` closes that layer instead). The flow is `preload → ipcMain('epl:quit') → app.quit()`, and the game saves once before quitting.
+- **Languages**: the *Language* group in settings switches between **简体中文** and **English**, persisted as `epl.settings.lang`. The dictionary lives in `src/i18n/dict.ts` (936 entries, Chinese source → English). Name/description fields in the config (resources, terrain, facilities, tech, orders, achievements, eras, events, talents, region names) are cloned and translated before rendering by `localizeConfig()`; dynamic log lines and previews go through `T()` / `TDeep()` in `src/i18n/phrases.ts`. Game rules and numbers are untouched. In English mode no Chinese text remains in the player-facing UI.
+- `release/win-unpacked/` is the same build, uncompressed (handy for debugging — you can copy the whole folder).
+- To bump the version, edit `version` in `package.json`; `artifactName` picks it up automatically.
+- **The exe is not code-signed**: on first launch Windows SmartScreen shows "Windows protected your PC" — click *More info → Run anyway*. Warn anyone you send it to, or it will look like malware.
+
+## Project layout
+
+| Path | Responsibility |
+| --- | --- |
+| `src/config/` | All numbers and static definitions (resources, terrain, facilities, card pools, tech, orders, monopoly, talents, achievements, events, balance) |
+| `src/core/` | Pure logic: state, map, production, economy, orders, contracts, events, cards, tech, talents, achievements, settlement, turns |
+| `src/render/` | Canvas map rendering and asset URL pipeline (reads state only, never writes rules) |
+| `src/ui/` | Top bar, panels, overlays, shell templates, app controller (DOM events and orchestration) |
+| `src/audio/` | Web Audio background music (10 tracks: folk / industrial / orchestral / ambient + 6 lyrical) and procedural sound effects |
+| `src/save/` | Save read/write, v5→v6 migration, settings persistence (legacy keys are read-only) |
+| `src/i18n/` | 936-entry ZH↔EN dictionary and lookups / dynamic translation (`dict.ts`; `L()`, `localizeConfig()`, `placeName()` in `index.ts`; `T()`, `TDeep()` in `phrases.ts`) |
+| `src/tests/` | Config snapshots, save migration, 3A/3B/3C logic and i18n dynamic-text regression |
+| `electron/` | Electron main process, preload, splash screen (`splash.html` + `assets/splash.mp4`) |
+| `scripts/` | Dev launcher and offscreen Electron smoke scripts (layout, menu, drag, events, BGM, splash, packaged checks) |
+
+## Conventions
+
+- `docs/` holds documentation only; it is not part of the build.
+- Numbers live **only** in `src/config/`; `core` never touches the DOM; `render` never changes game rules.
+- Saves: new key `endlessProductionLine.save.v6`; legacy `endlessProductionLine.save.v5` is read once for migration. Talents / achievements / settings are stored under `epl.talents` / `epl.achievements` / `epl.settings`.
+
+## Feature history
+
+| Round | Content |
+|---|---|
+| 5 | Menu screens no longer render the map; duplicate-card badges (`n`); sound effects + 4 BGM tracks; map and building art pass |
+| 6 | Map re-centres after zooming out |
+| 7 | Trade Post stats rationalised |
+| 8 | Left-drag a built facility to move it; drop it on `#handPanel` to return the card to hand |
+| 9 | Terrain terraforming moved into the tech tree (`terraBasic` / `terraDeep`) with 8 recipes, single-tile coverage |
+| 10 | Trade Post rework: +3 gold / 0 upkeep / no input; Cooperative 2×2 (+10 gold + 2 Grain); Trust 3×3 (+20 gold + 4 Grain, no iron ore; merge cost from 120 gold); all pure buffs with no inputs; each Trade Post adds +4% event chance (capped +20%); 4 money-dispute events |
+| 11 | Luxury **gems** with tiered drop rates (stone 1/3/4%, coal 4/6/8%, iron 7/10/15%); merchant event (food ↔ ore trades, gifting gems for +5 gold/turn each, Trade Post contract costing 12 gold only on a closed deal); tighter Trade Post dealing (fixed cards for the first 4 turns, 4%/turn afterwards); 18 events each with a 3:1 banner illustration; 6 new lyrical BGM tracks |
+| 12 | Gem visitors (only possible when you hold gems; 8% + 12% per gem, capped at 72%: merchant 50% / landlord 20% / official 15% / king 10% / thief 5%, each with a 3:1 illustration); the artifact slot returns (does not consume hand space; unequipping or demolishing returns the artifact there); new artifacts: fertiliser / salt licence / royal charter |
+| 13 | Bug review: cooperatives settle once per block (they used to stack per tile — 4× at 2×2, 9× at 3×3); cooperative members can no longer be moved individually; gem offering now consumes exactly 1 gem; bankruptcy shutdown ordering sorts by actual upkeep; finance panel shows merchant funding; smoke-test map assertions use camera-space conversion |
+
+Migration details, known differences and trade-offs: [`docs/MIGRATION-REPORT.md`](./docs/MIGRATION-REPORT.md), [`docs/KNOWN-ISSUES.md`](./docs/KNOWN-ISSUES.md).
+
+## License
+
+Code and assets in this repository are released under the MIT License — see [LICENSE](./LICENSE).
+Illustrations and music were produced for this project; if you reuse them elsewhere, keep the attribution.
+
+
 # 无尽产线 R7 · Vite + TypeScript 工程
 
 单文件《无尽产线》R7 的工程化迁移版本。旧版保留在 `legacy/index.html`（只读基线），新版为 `src/` 下的模块化工程，可打包为 Windows 便携 exe。

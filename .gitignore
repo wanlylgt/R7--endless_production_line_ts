@@ -1,0 +1,31 @@
+# ---- 依赖与构建产物（不入库）----
+node_modules/
+dist/
+release/
+build/
+*.tsbuildinfo
+
+# ---- 打包 / 调试临时文件 ----
+*.log
+.pkg-*.log
+.probe*.log
+.i18n-*
+.zh-*.txt
+.merge-dict.cjs
+.find-missing.cjs
+.dbg*.cjs
+.screenshots/
+.workbuddy/
+
+# ---- 不属于本项目的第三方 skill 包 ----
+skills/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- 本地存档 / 导出 ----
+saves/
+*.epl-save

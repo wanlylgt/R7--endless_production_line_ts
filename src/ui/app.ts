@@ -7,7 +7,7 @@ import { BGM } from "../audio/bgm";
 import { SFX } from "../audio/sfx";
 import { newGame, advanceDay, continueDay, continueEndless } from "../core/turn";
 import { settleNight } from "../core/settlement";
-import { takeLoan, repayDebt } from "../core/economy";
+import { takeLoan, takeMortgage, repayDebt } from "../core/economy";
 import { unlockRegion } from "../core/regions";
 import { unlockTech } from "../core/tech";
 import { talentSpendNode } from "../core/talents";
@@ -16,12 +16,14 @@ import { buyResource, sellResource } from "../core/market";
 import { deliverOrder } from "../core/orders";
 import { signContract, deliverContract } from "../core/contracts";
 import { tryMergeUnion } from "../core/monopoly";
+import { startTechProject, deliverResourceVictory, grantVictory } from "../core/victory";
 import {
   buildFacility, removeFacility, discardCard, equipAttachmentCard,
   unequipAttachment, upgradeFacility, dropResource, returnSlotResource,
   fillFirstMatchingSlot, cardName, equipAttachment, equipArtifactToTile, equipArtifactAnywhere,
   moveFacility, canMoveFacilityTo
 } from "../core/cards";
+import { pawnFacility } from "../core/pawn";
 import { eventById, chooseEventOption, previewEffect } from "../core/events";
 import { getTile } from "../core/tile";
 import { terraformTile } from "../core/terraform";
@@ -32,9 +34,38 @@ import {
   renderOrders, renderLog, renderTileDetail, renderSlotMenu, renderTerraformMenu, renderModal,
   setEventLookup, setPreview, type PanelContext
 } from "./panels";
-import { renderTechOverlay, renderTalentOverlay, renderAchOverlay, renderMenuOverlay, renderSettingsOverlay, renderSlotsOverlay, renderQuitOverlay } from "./overlays";
+import { renderTechOverlay, renderTalentOverlay, renderAchOverlay, renderMenuOverlay, renderSettingsOverlay, renderSlotsOverlay, renderQuitOverlay, type SettingsTab } from "./overlays";
+import {
+  KEY_ACTIONS, PAN_ACTIONS, assignKey, defaultKeyMap, isBindableCode, keyLabel, matchAction,
+  type KeyAction
+} from "./keys";
+import { normalizeResolution, renderScale } from "./display";
 import { L, setLang, localizeConfig, turnText, type Lang } from "../i18n";
 import { TDeep } from "../i18n/phrases";
+
+/** 方向键固定平移（不进绑定表，避免和自定义键打架）。 */
+const ARROW_PAN: Record<string, KeyAction> = {
+  ArrowUp: "panUp", ArrowDown: "panDown", ArrowLeft: "panLeft", ArrowRight: "panRight"
+};
+
+/** 键位动作 → 界面上对应按钮的选择器（复用按钮自带的禁用条件与音效）。 */
+const KEY_SELECTOR: Partial<Record<KeyAction, string>> = {
+  zoomIn: '[data-act="zoom-in"]',
+  zoomOut: '[data-act="zoom-out"]',
+  zoomFit: '[data-act="zoom-fit"]',
+  labels: '[data-act="toggle-labels"]',
+  settle: '[data-act="settle"]',
+  tech: '[data-act="tech-open"]',
+  menu: '[data-act="menu-open"]',
+  build: '[data-act="build-here"]',
+  upgrade: '[data-act="tile-upgrade"]',
+  demolish: '[data-act="tile-remove"]'
+};
+
+function labelOfAction(a: KeyAction): string {
+  const def = KEY_ACTIONS.find(k => k.id === a);
+  return def ? def.label : a;
+}
 
 interface UiState {
   buildCardId: string | null;
@@ -56,6 +87,13 @@ export class App {
   private saveTimer = 0;
   private hintTimer = 0;
   private drag: { kind: "facility" | "attachment" | "resource"; id: string } | null = null;
+  /** 正在等待玩家按下的那个键位动作（设置面板里点「改键」后进入）。 */
+  private binding: KeyAction | null = null;
+  private settingsTab: SettingsTab = "audio";
+  /** 键盘平移：按住的平移动作 + 每帧步进用的 rAF。 */
+  private heldPans = new Set<KeyAction>();
+  private panRaf = 0;
+  private panLast = 0;
 
   constructor(root: HTMLElement) {
     setPreview((config, effect) => previewEffect(config, effect));
@@ -74,6 +112,7 @@ export class App {
     void this.applyDisplayMode();
 
     this.refs = mountShell(root);
+    this.applyRenderResolution();
     this.refreshStaticChrome();
     const loaded = loadGame();
     this.hasAutoSave = !!(rawGet(NEW_SAVE_KEY) || rawGet(LEGACY_SAVE_KEY));
@@ -140,6 +179,10 @@ export class App {
     window.addEventListener("beforeunload", this.onUnload);
     // ESC：回退一层覆盖层 / 弹出退出确认（详见 onKeydown）。
     window.addEventListener("keydown", this.onKeydown);
+    window.addEventListener("keyup", this.onKeyup);
+    window.addEventListener("blur", this.onBlur);
+    // 窗口尺寸变了要重算渲染缩放（渲染分辨率与窗口脱钩，缩放比得跟着窗口走）。
+    window.addEventListener("resize", this.onViewportResize);
 
     // 启动时显示主菜单（标题屏），不自动进入游戏、不写自动存档。
     this.refs.menuOverlay.hidden = false;
@@ -199,7 +242,7 @@ export class App {
       this.refs.achOverlay.innerHTML = renderAchOverlay(this.config);
     }
     if (!this.refs.settingsOverlay.hidden) {
-      this.refs.settingsOverlay.innerHTML = renderSettingsOverlay(this.settings);
+      this.refs.settingsOverlay.innerHTML = renderSettingsOverlay(this.settings, this.binding, this.settingsTab);
     }
     if (!this.refs.slotsOverlay.hidden) {
       this.refs.slotsOverlay.innerHTML = renderSlotsOverlay(this.state);
@@ -462,6 +505,14 @@ export class App {
       SFX.setEnabled(this.settings.sfx);
       if (this.settings.sfx) SFX.play("equip");
       this.render();
+    } else if (act === "settings-resolution") {
+      const next = normalizeResolution((el as HTMLSelectElement).value);
+      if (next === this.settings.resolution) return;
+      this.settings.resolution = next;
+      saveSettings(this.settings);
+      // 只改渲染缩放，不碰窗口尺寸。
+      this.applyRenderResolution();
+      this.render();
     }
   };
 
@@ -487,7 +538,7 @@ export class App {
    */
   private async applyDisplayMode(userGesture = false): Promise<void> {
     const wantFull = this.settings.display === "fullscreen";
-    const host = (window as unknown as { eplHost?: { setDisplayMode?: (m: string) => void } }).eplHost;
+    const host = (window as unknown as { eplHost?: { setDisplayMode?: (mode: string) => void } }).eplHost;
     if (host && typeof host.setDisplayMode === "function") {
       host.setDisplayMode(wantFull ? "fullscreen" : "windowed");
       return;
@@ -503,6 +554,29 @@ export class App {
     }
   }
 
+  /**
+   * 应用渲染分辨率：固定档位时把画面按该逻辑分辨率布局，再等比缩放贴合窗口；
+   * 「跟随窗口」则清掉内联样式，按窗口原生像素布局。窗口尺寸由显示模式决定，这里不改。
+   */
+  private applyRenderResolution(): void {
+    const stage = document.querySelector<HTMLElement>(".app");
+    if (!stage) return;
+    const scaled = renderScale(this.settings.resolution, window.innerWidth, window.innerHeight);
+    if (!scaled) {
+      stage.style.width = "";
+      stage.style.height = "";
+      stage.style.removeProperty("zoom");
+      return;
+    }
+    stage.style.width = `${scaled.width}px`;
+    stage.style.height = `${scaled.height}px`;
+    // zoom 而非 transform：文字随缩放重排，不会被位图拉伸糊掉。
+    stage.style.setProperty("zoom", String(scaled.scale));
+  }
+
+  private onViewportResize = (): void => {
+    this.applyRenderResolution();
+  };
   private act(act: string, d: DOMStringMap): void {
     switch (act) {
       case "settle": {
@@ -634,6 +708,12 @@ export class App {
         this.afterAction();
         break;
       }
+      case "tile-pawn": {
+        const gold = pawnFacility(this.state, CONFIG, d.cell || "");
+        if (gold > 0) SFX.play("coin"); else SFX.play("error");
+        this.afterAction();
+        break;
+      }
       case "merge": {
         const size = Number(d.size || 2);
         if (tryMergeUnion(this.state, CONFIG, d.cell || "", size)) {
@@ -737,13 +817,24 @@ export class App {
         break;
       }
       case "loan": {
-        takeLoan(this.state, CONFIG, false, null);
-        SFX.play("coin");
+        const box = document.querySelector(".loan-amt") as HTMLInputElement | null;
+        const want = Math.max(1, Math.floor(Number(box?.value) || 0));
+        const got = takeLoan(this.state, CONFIG, false, null, want);
+        if (got > 0) SFX.play("coin"); else SFX.play("error");
+        this.afterAction();
+        break;
+      }
+      case "mortgage": {
+        const mBox = document.querySelector(".loan-amt") as HTMLInputElement | null;
+        const mWant = Math.max(1, Math.floor(Number(mBox?.value) || 0));
+        const mGot = takeMortgage(this.state, CONFIG, mWant);
+        if (mGot > 0) SFX.play("coin"); else SFX.play("error");
         this.afterAction();
         break;
       }
       case "repay": {
-        repayDebt(this.state, CONFIG, CONFIG.balance.manualRepayAmount, false);
+        // 一键还款：用现有金币把债务结清（按最早到期的先还），还不起就部分还。
+        repayDebt(this.state, CONFIG, this.state.coins, false);
         SFX.play("coin");
         this.afterAction();
         break;
@@ -770,6 +861,32 @@ export class App {
           checkAchievements(this.state, CONFIG);
           SFX.play("coin");
           this.toast("协议交付完成");
+        } else {
+          SFX.play("error");
+        }
+        this.afterAction();
+        break;
+      }
+      case "project-start": {
+        if (startTechProject(this.state, CONFIG)) {
+          SFX.play("build");
+          this.toast("装配总厂已开工");
+        } else {
+          SFX.play("error");
+        }
+        this.afterAction();
+        break;
+      }
+      case "resource-win": {
+        if (deliverResourceVictory(this.state, CONFIG)) {
+          grantVictory(
+            this.state, CONFIG, "monopoly", CONFIG.victoryPaths.resource.ending,
+            "🏆 第 " + this.state.day + " 回合：完成「" + CONFIG.victoryPaths.resource.name +
+              "」，达成资源胜利，结局「" + CONFIG.victoryPaths.resource.ending + "」！"
+          );
+          checkAchievements(this.state, CONFIG);
+          SFX.play("coin");
+          saveGame(this.state);
         } else {
           SFX.play("error");
         }
@@ -904,6 +1021,33 @@ export class App {
         this.refs.settingsOverlay.hidden = true;
         this.refs.menuOverlay.hidden = false;
         this.render();
+        break;
+      }
+      case "settings-tab": {
+        const next = d.tab;
+        if (next === "display" || next === "audio" || next === "game" || next === "keys" || next === "about") {
+          if (this.settingsTab !== next) {
+            this.settingsTab = next;
+            this.binding = null;
+            this.render();
+          }
+        }
+        break;
+      }
+      case "key-bind": {
+        const key = d.key as KeyAction | undefined;
+        if (!key) break;
+        // 同一个键帽再点一次 = 取消等待。
+        this.binding = this.binding === key ? null : key;
+        this.render();
+        break;
+      }
+      case "key-reset": {
+        this.settings.keys = defaultKeyMap();
+        this.binding = null;
+        saveSettings(this.settings);
+        this.render();
+        this.toast(L("键位已恢复默认"));
         break;
       }
       case "settings-display": {
@@ -1072,9 +1216,126 @@ export class App {
     }, 260);
   }
 
-  /** ESC：有覆盖层先回退一层；事件弹窗不抢；否则弹出退出确认。 */
+  /** 键位总入口：改键捕获 → Esc 回退 → 游戏内动作。 */
   private onKeydown = (e: KeyboardEvent): void => {
-    if (e.key !== "Escape") return;
+    // 1) 设置面板正在等新键：这一下按键就是绑定结果。
+    if (this.binding) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        this.binding = null;
+        this.render();
+        return;
+      }
+      const code = e.code || "";
+      if (!isBindableCode(code)) {
+        this.toast(L("该键不可用"));
+        return;
+      }
+      const action = this.binding;
+      this.binding = null;
+      this.settings.keys = assignKey(this.settings.keys, action, code);
+      saveSettings(this.settings);
+      this.render();
+      this.toast(L("已绑定") + "：" + L(labelOfAction(action)) + " → " + keyLabel(code));
+      return;
+    }
+
+    // 2) Esc：回退一层覆盖层 / 弹出退出确认。
+    if (e.key === "Escape") {
+      this.onEscape(e);
+      return;
+    }
+
+    // 3) 输入框里打字不抢键（贷款金额、存档名等）。
+    if (this.isTypingTarget(e.target)) return;
+    // 带修饰键的组合留给系统（Ctrl+S / Alt+Tab 之类）。
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!this.keysActive()) return;
+
+    const code = e.code || "";
+    const arrow = ARROW_PAN[code];
+    if (arrow) {
+      e.preventDefault();
+      this.startPan(arrow);
+      return;
+    }
+    const action = matchAction(this.settings.keys, code);
+    if (!action) return;
+    e.preventDefault();
+    if (PAN_ACTIONS.indexOf(action) >= 0) {
+      this.startPan(action);
+      return;
+    }
+    this.runKeyAction(action);
+  };
+
+  private onKeyup = (e: KeyboardEvent): void => {
+    const code = e.code || "";
+    const action = ARROW_PAN[code] || matchAction(this.settings.keys, code);
+    if (action) this.heldPans.delete(action);
+  };
+
+  /** 窗口失焦时松开所有平移键，避免「切出去回来还在飘」。 */
+  private onBlur = (): void => {
+    this.heldPans.clear();
+  };
+
+  /** 覆盖层 / 弹窗打开时不抢游戏键，只保留 Esc。 */
+  private keysActive(): boolean {
+    const r = this.refs;
+    if (!r.menuOverlay.hidden || !r.settingsOverlay.hidden || !r.slotsOverlay.hidden) return false;
+    if (!r.techOverlay.hidden || !r.talentOverlay.hidden || !r.achOverlay.hidden || !r.quitOverlay.hidden) return false;
+    if (!this.inGame) return false;
+    if (document.querySelector(".modal-back, .popover-mask")) return false;
+    return true;
+  }
+
+  private isTypingTarget(t: EventTarget | null): boolean {
+    const el = t as HTMLElement | null;
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return true;
+    return el.isContentEditable === true;
+  }
+
+  /** 键盘平移：按住持续走，按帧步进（不依赖按键重复速率）。 */
+  private startPan(action: KeyAction): void {
+    this.heldPans.add(action);
+    if (this.panRaf) return;
+    this.panLast = performance.now();
+    this.panRaf = requestAnimationFrame(this.stepPan);
+  }
+
+  private stepPan = (ts: number): void => {
+    const dt = Math.max(0, Math.min(64, ts - this.panLast));
+    this.panLast = ts;
+    let dx = 0;
+    let dy = 0;
+    if (this.heldPans.has("panLeft")) dx -= 1;
+    if (this.heldPans.has("panRight")) dx += 1;
+    if (this.heldPans.has("panUp")) dy -= 1;
+    if (this.heldPans.has("panDown")) dy += 1;
+    if (!dx && !dy) { this.panRaf = 0; return; }
+    const speed = 0.62; // 屏幕像素 / 毫秒 → 约 620px/s
+    if (dx && dy) { dx *= 0.7071; dy *= 0.7071; } // 斜向不加速
+    this.map.panBy(dx * speed * dt, dy * speed * dt);
+    this.panRaf = requestAnimationFrame(this.stepPan);
+  };
+
+  /** 非平移类动作：复用界面上同名的按钮（按钮自带禁用条件与音效）。 */
+  private runKeyAction(action: KeyAction): void {
+    const sel = KEY_SELECTOR[action];
+    if (!sel) return;
+    const btn = document.querySelector(sel) as HTMLButtonElement | null;
+    if (!btn || btn.disabled) {
+      SFX.play("error");
+      return;
+    }
+    btn.click();
+  }
+
+  private onEscape(e: KeyboardEvent): void {
     if (!this.refs.quitOverlay.hidden) {
       e.preventDefault();
       this.refs.quitOverlay.hidden = true;
@@ -1111,6 +1372,8 @@ export class App {
     e.preventDefault();
     this.refs.quitOverlay.hidden = false;
     this.render();
-  };
+  }
 }
+
+
 

@@ -122,6 +122,9 @@ export class MapView {
 
   private preloadImages(): void {
     const keys = ["t_forest", "t_stoneOre", "t_ironOre", "t_coalOre", "t_farmland", "t_clayOre", "t_sandOre", "t_empty"];
+    // 建筑贴图 f_<facilityKey>：按配置动态载入，新增设施无需改这里
+    const facKeys = Object.keys((this.config.facilities || {}) as Record<string, unknown>);
+    facKeys.forEach(k => keys.push("f_" + k));
     keys.forEach(k => {
       const url = assetUrl(k);
       if (!url) return;
@@ -206,6 +209,16 @@ export class MapView {
   centerOn(x: number, y: number): void {
     this.camX = x - this.viewW / this.zoom / 2;
     this.camY = y - this.viewH / this.zoom / 2;
+    this.clampCamera();
+    this.invalidate();
+  }
+
+  /** 键盘平移：按屏幕像素移动相机（正值 = 视野向右/向下）。 */
+  panBy(dxScreen: number, dyScreen: number): void {
+    if (!this.state) return;
+    if (!dxScreen && !dyScreen) return;
+    this.camX += dxScreen / this.zoom;
+    this.camY += dyScreen / this.zoom;
     this.clampCamera();
     this.invalidate();
   }
@@ -308,28 +321,76 @@ export class MapView {
         }
         if (tile.facility) {
           const def = facilityDef(this.config, tile.facility.key);
-          const pad = Math.max(2, size * 0.1);
-          ctx.fillStyle = def && def.color ? def.color : "#f59e0b";
-          ctx.globalAlpha = 0.9;
-          ctx.beginPath();
-          const r = Math.max(2, size * 0.12);
-          ctx.roundRect(sx + pad, sy + pad, Math.max(1, size - pad * 2), Math.max(1, size - pad * 2), r);
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          if (size >= 18) {
-            ctx.fillStyle = "#fff";
-            ctx.font = "600 " + Math.max(8, Math.min(18, size * 0.32)) + 'px "Microsoft YaHei", sans-serif';
+          const fac = tile.facility as unknown as { key: string; union?: number; level?: number; disabledOnDay?: number | null };
+          const disabled = fac.disabledOnDay !== undefined && fac.disabledOnDay !== null;
+          const sprite = this.images["f_" + fac.key];
+          const hasSprite = !!sprite && sprite.complete && sprite.naturalWidth > 0 && size >= 14;
+          if (hasSprite) {
+            // 建筑贴图：底边对齐格子，向上溢出覆盖上一行（按 y 升序绘制即为正确遮挡）
+            const w = size * 1.16;
+            const h = w;
+            const ox = sx - (w - size) / 2;
+            const oy = sy + size - h;
+            ctx.save();
+            if (disabled) ctx.globalAlpha = 0.42;
+            ctx.drawImage(sprite as HTMLImageElement, ox, oy, w, h);
+            ctx.restore();
+            if (disabled) {
+              // 停工：整体压暗 + 右上角红色感叹号
+              ctx.fillStyle = "rgba(10,14,24,0.38)";
+              ctx.fillRect(sx, sy, size + 1, size + 1);
+              const br = Math.max(5, size * 0.16);
+              const bx = sx + size - br - 1.5;
+              const by = sy + br + 1.5;
+              ctx.beginPath();
+              ctx.arc(bx, by, br, 0, Math.PI * 2);
+              ctx.fillStyle = "#ef4444";
+              ctx.fill();
+              ctx.fillStyle = "#fff";
+              ctx.font = "700 " + Math.round(br * 1.5) + 'px "Microsoft YaHei", sans-serif';
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillText("!", bx, by + br * 0.06);
+            }
+          } else {
+            const pad = Math.max(2, size * 0.1);
+            ctx.fillStyle = def && def.color ? def.color : "#f59e0b";
+            ctx.globalAlpha = disabled ? 0.45 : 0.9;
+            ctx.beginPath();
+            const r = Math.max(2, size * 0.12);
+            ctx.roundRect(sx + pad, sy + pad, Math.max(1, size - pad * 2), Math.max(1, size - pad * 2), r);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            if (size >= 18) {
+              ctx.fillStyle = "#fff";
+              ctx.font = "600 " + Math.max(8, Math.min(18, size * 0.32)) + 'px "Microsoft YaHei", sans-serif';
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              const mark = def && def.mark ? def.mark : (def ? def.name.slice(0, 1) : "?");
+              ctx.fillText(mark, sx + size / 2, sy + size / 2);
+            }
+          }
+          // 联合体：金边标识（联合体细金边 / 托拉斯粗金边）
+          if (fac.union && size >= 12) {
+            ctx.strokeStyle = fac.union === 2 ? "#fbbf24" : "#fde68a";
+            ctx.lineWidth = fac.union === 2 ? Math.max(2, size * 0.07) : Math.max(1, size * 0.035);
+            ctx.strokeRect(sx + ctx.lineWidth / 2, sy + ctx.lineWidth / 2, size - ctx.lineWidth, size - ctx.lineWidth);
+          }
+          // 等级角标：L2 起显示罗马数字
+          const lvl = fac.level ?? 1;
+          if (lvl > 1 && size >= 30) {
+            const label = lvl >= 4 ? "IV" : lvl === 3 ? "III" : "II";
+            const bh = Math.max(9, Math.min(15, size * 0.22));
+            const bw = bh * (label.length * 0.62 + 0.5);
+            ctx.fillStyle = "rgba(15,23,42,0.82)";
+            ctx.beginPath();
+            ctx.roundRect(sx + 1.5, sy + 1.5, bw, bh, 3);
+            ctx.fill();
+            ctx.fillStyle = "#fde68a";
+            ctx.font = "700 " + Math.round(bh * 0.72) + 'px "Microsoft YaHei", sans-serif';
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            const mark = def && def.mark ? def.mark : (def ? def.name.slice(0, 1) : "?");
-            ctx.fillText(mark, sx + size / 2, sy + size / 2);
-          }
-          if (tile.facility.union && size >= 14) {
-            ctx.fillStyle = "#fde68a";
-            ctx.font = "700 " + Math.max(7, Math.min(14, size * 0.26)) + 'px "Microsoft YaHei", sans-serif';
-            ctx.textAlign = "right";
-            ctx.textBaseline = "top";
-            ctx.fillText(tile.facility.union === 2 ? "T" : "U", sx + size - 2, sy + 1);
+            ctx.fillText(label, sx + 1.5 + bw / 2, sy + 1.5 + bh / 2 + 0.5);
           }
         }
         // 网格线

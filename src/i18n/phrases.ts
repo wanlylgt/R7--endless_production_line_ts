@@ -8,17 +8,25 @@ type Rule = [RegExp, string];
 
 // 1) 整句规则：能拿到完整句式的，直接按语义重排成英文。
 const SENTENCES: Rule[] = [
+  // ---- 多路线胜利：科技项目 / 资源交割 ----
+  [/^「(.+?)」前置未完成：还需解锁 (\d+) 项高阶科技。$/, "\"$1\" prerequisites unmet: $2 top-tier techs still missing."],
+  [/^「(.+?)」开工：连续 (\d+) 回合供料，断供则进度清零。$/, "\"$1\" started: keep it fed for $2 consecutive turns — a missed supply resets progress."],
+  [/^「(.+?)」供料中断，进度清零（需 (.+?)）。$/, "\"$1\" supply cut — progress reset (needs $2)."],
+  [/^「(.+?)」推进 (\d+)\/(\d+)。$/, "\"$1\" progress $2\/$3."],
+  [/^「(.+?)」库存不足：(.+?)。$/, "\"$1\": stock too low ($2)."],
+  [/^🏆 第 (\d+) 回合：建成「(.+?)」，达成科技胜利，结局「(.+?)」！$/, "🏆 Turn $1: \"$2\" completed — science victory, ending \"$3\"!"],
+  [/^🏆 第 (\d+) 回合：完成「(.+?)」，达成资源胜利，结局「(.+?)」！$/, "🏆 Turn $1: \"$2\" fulfilled — resource victory, ending \"$3\"!"],
   // ---- cards ----
   [/^手牌已满，本回合少发 (\d+) 张。$/, "Hand full — drew $1 fewer card(s)."],
   [/^获得器物\/书籍「(.+?)」，已放入器物栏。$/, "Acquired \"$1\" — stored in the artifact rack."],
-  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张器物卡 \+ 1 张贸易站（(.+?)固定牌表）。$/,
-    "Turn $1: drew $2 facility card(s) + 1 artifact card + 1 Trade Post (fixed \"$3\" deck)."],
-  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张器物卡（(.+?)固定牌表）。$/,
-    "Turn $1: drew $2 facility card(s) + 1 artifact card (fixed \"$3\" deck)."],
-  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张贸易站（(.+?)固定牌表）。$/,
-    "Turn $1: drew $2 facility card(s) + 1 Trade Post (fixed \"$3\" deck)."],
-  [/^第 (\d+) 回合发牌 (\d+) 张设施卡（(.+?)固定牌表）。$/,
-    "Turn $1: drew $2 facility card(s) (fixed \"$3\" deck)."],
+  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张器物卡 \+ 1 张贸易站。$/,
+    "Turn $1: drew $2 facility card(s) + 1 artifact card + 1 Trade Post."],
+  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张器物卡。$/,
+    "Turn $1: drew $2 facility card(s) + 1 artifact card."],
+  [/^第 (\d+) 回合发牌 (\d+) 张设施卡 \+ 1 张贸易站。$/,
+    "Turn $1: drew $2 facility card(s) + 1 Trade Post."],
+  [/^第 (\d+) 回合发牌 (\d+) 张设施卡。$/,
+    "Turn $1: drew $2 facility card(s)."],
   [/ \+ 1 张器物卡/g, " + 1 artifact card"],
   [/ \+ 1 张贸易站/g, " + 1 Trade Post"],
   [/^(.+?) 尚未解锁（🔒）。$/, "$1 is locked (🔒)."],
@@ -34,11 +42,20 @@ const SENTENCES: Rule[] = [
   [/^手牌已超过上限（(\d+)），在降到上限以下前暂停每回合发牌。$/,
     "Hand over the limit ($1) — draws are paused until it drops below."],
   [/^弃掉 1 张 (.+?)，腾出手牌空间。$/, "Discarded 1 $1 to free hand space."],
+  [/^弃掉 1 张 (.+?)，换得 (\d+) 金币（腾出手牌空间）。$/, "Discarded 1 $1 for $2 gold (frees hand space)."],
+  [/^开局赠送 (\d+) 张骨架卡（(.+?)）。$/, "Starting bonus: $1 backbone cards ($2)."],
+  [/^贸易站可 2×2 合并为「联合体」、3×3 合并为「托拉斯」，需先研究垄断科技。$/,
+    "Trade Posts merge 2×2 into a Cooperative or 3×3 into a Trust — requires the monopoly tech."],
   [/^尚未解锁「(.+?)」器物对应的科技，或该器物不存在。$/, "The tech for artifact \"$1\" is not unlocked, or that artifact does not exist."],
   [/^无法为 (.+?) 装备 (.+?)（目标不符\/已装备\/槽满）。$/, "Cannot equip $2 on $1 (wrong target / already equipped / slots full)."],
   [/^为 (.+?) 的 (.+?) 装备 (.+?)（已从器物栏取出）。$/, "Equipped $3 on $2 at $1 (taken from the rack)."],
   [/^没有可装备 (.+?) 的空槽。$/, "No empty slot can take $1."],
   [/^从 (.+?) 卸下 (.+?)，已放回器物栏。$/, "Unequipped $2 from $1 — returned to the rack."],
+  // ---- 典当（黑暗时代急救）----
+  [/^典当 (.+?) 的 (.+?)，得 (\d+) 金币；设施已拆除，槽内原料与器物已退回。$/, "Pawned $2 at $1 for $3 gold — dismantled; inputs and gear returned."],
+  [/^典当 (.+?) 的 (.+?)，得 (\d+) 金币；设施已拆除。$/, "Pawned $2 at $1 for $3 gold — dismantled."],
+  [/只有黑暗时代才能典当设施。/g, "Facilities can only be pawned in a Dark Age."],
+  [/^「(.+?)」是联合体 \/ 托拉斯成员，不能典当。$/g, "\"$1\" is a Union / Trust member — cannot be pawned."],
   [/^(.+?) 不可升级。$/, "$1 cannot be upgraded."],
   [/^(.+?) 已达最高阶段。$/, "$1 is already at its top stage."],
   [/^升级到 (.+?) 需先解锁前置科技。$/, "Upgrading to $1 needs a prerequisite tech."],
@@ -56,13 +73,20 @@ const SENTENCES: Rule[] = [
     "Supply contract signed: up to $1 $2 per turn for $3 deliveries; prepaid +$4 gold; due before turn $5."],
   [/^库存 (.+?) 不足 (\d+)，无法向协议交付。$/, "Not enough $1 ($2 needed) — cannot deliver to the contract."],
   [/^协议交付第 (\d+)\/(\d+) 批（(\d+) (.+?)），\+(\d+) 金币。$/, "Contract delivery $1/$2 ($3 $4), +$5 gold."],
-  [/^供货协议履行完毕！尾款 \+(\d+) 金币，声望 \+(\d+)。$/, "Supply contract completed! Final payment +$1 gold, reputation +$2."],
-  [/^供货协议违约：逾期未交齐，追回预付 (\d+) 金币（实收 (\d+)），声望 (.+?)。$/,
-    "Supply contract breached: prepaid $1 gold reclaimed (kept $2), reputation $3."],
+  [/^供货协议履行完毕！尾款 \+(\d+) 金币。$/, "Supply contract completed! Final payment +$1 gold."],
+  [/^供货协议违约：逾期未交齐，追回预付 (\d+) 金币（实收 (\d+)）。$/,
+    "Supply contract breached: prepaid $1 gold reclaimed (kept $2)."],
 
   // ---- economy ----
-  [/^贷款 \+(\d+) 金币，债务 \+(\d+)。$/, "Loan +$1 gold, debt +$2."],
+  [/^(手动|自动)贷款 \+(\d+) 金币，第 (\d+) 回合前需偿还（约 (\d+)）。$/, "$1 loan +$2 gold, repay by turn $3 (about $4)."],
   [/^连续 (\d+) 回合完全无法支付维护费，产线破产。$/, "Upkeep unpaid for $1 turns in a row — the line went bankrupt."],
+  [/^第 (\d+) 回合到了，但胜利条件尚未达成：建筑 (\d+)\/(\d+)、科技 (\d+)\/(\d+)、金币 (\d+)\/(\d+)。继续经营，达标后自动结算胜利。$/,
+    "Turn $1 reached, but the victory milestones are not met yet: buildings $2/$3, techs $4/$5, gold $6/$7. Keep playing — victory settles automatically once they are met."],
+  [/^胜利条件未达成：建筑 (\d+)\/(\d+) · 科技 (\d+)\/(\d+) · 金币 (\d+)\/(\d+)$/,
+    "Victory milestones not met: buildings $1/$2 · techs $3/$4 · gold $5/$6"],
+  [/建筑 (\d+)\/(\d+)/g, "buildings $1/$2"],
+  [/科技 (\d+)\/(\d+)/g, "techs $1/$2"],
+  [/金币 (\d+)\/(\d+)/g, "gold $1/$2"],
 
   // ---- market ----
   [/^(.+?) 库存不足，无法出售。$/, "Not enough $1 to sell."],
@@ -96,8 +120,11 @@ const SENTENCES: Rule[] = [
   // ---- turn ----
   [/^天赋「探险」：额外免费解锁 (\d+) 个区域。$/, "Talent Explorer: $1 more region(s) unlocked for free."],
   [/^天赋加成已生效：金币 \+(\d+)。$/, "Talent bonus applied: +$1 gold."],
-  [/^随机生成 (\d+)×(\d+) 世界地图，共 (\d+) 个区域；出生地周边已解锁，其余区域需金币解锁。$/,
-    "Generated a $1×$2 world with $3 regions; the area around your start is unlocked, the rest costs gold."],
+  // ---- 时代兴衰 ----
+  [/^迈入光明时代：之后新获得的评分 ×(\d+)%。$/, "Entered a Golden Age: score gained from now on is ×$1%."],
+  [/^跌入黑暗时代：之后新获得的评分 ×(\d+)%。$/, "Fell into a Dark Age: score gained from now on is ×$1%."],
+  [/^回到普通时代：之后新获得的评分 ×(\d+)%。$/, "Back to a Normal Age: score gained from now on is ×$1%."],
+  [/^地图 (\d+)×(\d+) · (\d+) 个区域。$/, "Map $1×$2 · $3 regions."],
   [/^商会送来一份长期供货协议报价（(\d+) 回合内有效），可在订单面板查看。$/,
     "The guild sends a long-term supply offer (valid $1 turns) — see the Orders panel."],
   [/^进入无尽经营模式：维护费附加已封顶 \+(\d+)，继续拓展你的产线。$/,
@@ -105,15 +132,23 @@ const SENTENCES: Rule[] = [
 
   // ---- settlement ----
   [/^第 (\d+) 回合结算开始。$/, "Settlement for turn $1 begins."],
-  [/^🏆 第 (\d+) 回合：产线大业功成，达成胜利结算！$/, "🏆 Turn $1: the production line is complete — victory settlement reached!"],
+  [/^🏆 第 (\d+) 回合：经营评分 (\d+)\/(\d+)，达成胜利结算，结局「(.+?)」！$/, "🏆 Turn $1: management score $2/$3 — victory settlement reached, ending \"$4\"!"],
+  [/^经营评分达到 (\d+)\/(\d+)，距离结算胜利还差 (\d+) 分。$/, "Management score reached $1\/$2 — $3 points short of a victory settlement."],
+  // ---- 时代政策 / 事件加分 ----
+  [/^经营评分 \+(\d+)$/, "Score +$1"],
+  [/^时代政策生效：(.+?)（(.+?)）$/, "Policy in effect: $1 ($2)"],
+  [/^时代政策：(.+?)（(.+?)）$/, "Policy: $1 ($2)"],
+  [/^你的事业进入了「(.+?)」。往哪边使力.*$/, "Your enterprise has entered \"$1\". Choose a focus for this era — farming steadies the granary, industry trims costs, commerce fattens orders. Only the latest policy stays active; you can re-pick when the next era begins."],
+
+
   [/^结算完成：金币 (.+?)，维护费 (\d+)\/(\d+)。$/, "Settlement done: gold $1, upkeep $2/$3."],
-  [/^加急单「(.+?)」逾期：罚金 (\d+) 金币，声望 (.+?)，下周期该栏位锁定。$/,
-    "Rush order \"$1\" overdue: fine $2 gold, reputation $3; that slot is locked next cycle."],
+  [/^加急单「(.+?)」逾期：罚金 (\d+) 金币，下周期该栏位锁定。$/,
+    "Rush order \"$1\" overdue: fine $2 gold; that slot is locked next cycle."],
 
   // ---- orders ----
   [/^订单「(.+?)」因上期加急单逾期被锁定，本周期无法交付。$/,
     "Order \"$1\" is locked because a rush order was late — cannot deliver this cycle."],
-  [/^加急单按期交付，声望 \+(\d+)。$/, "Rush order delivered on time, reputation +$1."],
+  [/^加急单按期交付，加急奖励按 \+(\d+)% 结算。$/, "Rush order delivered on time — rush bonus paid at +$1%."],
   [/^订单完成：(.+?)，获得 (\d+) 金币（本日已交付）。$/, "Order complete: $1, +$2 gold (already delivered today)."],
   [/^订单 (.+?) 本日已交付，明天再来。$/, "Order $1 already delivered today — come back tomorrow."],
   [/^订单 (.+?) 资源不足，暂时无法交付。$/, "Order $1: not enough resources to deliver yet."],
@@ -156,6 +191,14 @@ const FRAGMENTS: Rule[] = [
   [/供货协议本回合已交付过，明天再来。/g, "Already delivered this turn — come back tomorrow."],
   [/供货协议报价已过期作废。/g, "The supply offer has expired."],
   [/本回合贷款次数已用完。/g, "No loans left this turn."],
+  [/有贷款已逾期 (\d+) 回合，利率翻倍且信用冻结。/g, "A loan is $1 turns overdue — rate doubled, credit frozen."],
+  [/贷款逾期 (\d+) 回合未清，资产被债权人接管，经营终止。/g, "Debt $1 turns overdue — creditors have taken over the works. Run over."],
+  [/有贷款已逾期，信用被冻结，先还清再借。/g, "A loan is overdue — credit frozen until it is repaid."],
+  [/信用额度已用尽，无法继续贷款。/g, "Credit limit reached — no more loans."],
+  [/只有黑暗时代才能办理抵押贷款。/g, "Mortgage loans are only available in a Dark Age."],
+  [/^抵押贷款 \+(\d+) 金币，第 (\d+) 回合前需偿还（约 (\d+)）；每回合 (\d+)%。$/, "Mortgage +$1 gold, repay by turn $2 (about $3); $4% per turn."],
+  [/^贷款已结清，(\d+) 回合后才能再借。$/, "Loan repaid — new loans unlock in $1 turns."],
+  [/^贷款已结清，还要 (\d+) 回合才能再借。$/, "Loan repaid — $1 turns of cooldown left."],
   [/债务上限已满，无法继续贷款。/g, "Debt cap reached — no more loans."],
   [/只能在建设阶段改造地形。/g, "Terraforming is only possible during the build phase."],
   [/该地形不可改造。/g, "That terrain cannot be terraformed."],
@@ -175,10 +218,6 @@ const FRAGMENTS: Rule[] = [
   [/贷款 \+/g, "Loan +"],
   [/金币，债务 \+/g, " gold, debt +"],
   [/金币。/g, " gold."],
-  [/金币，声望 +/g, " gold, reputation +"],
-  [/金币，声望 /g, " gold, reputation "],
-  [/声望 \+/g, "reputation +"],
-  [/声望 /g, "reputation "],
   [/金币 -/g, "gold −"],
   [/金币 \+/g, "gold +"],
   [/\+ 金币/g, " gold"],
@@ -192,7 +231,6 @@ const FRAGMENTS: Rule[] = [
   [/「/g, "\""],
   [/（结果：/g, "(Result: "],
   [/，下周期该栏位锁定。$/g, "; that slot is locked next cycle."],
-  [/，声望 /g, ", reputation "],
   [/维护费 /g, "upkeep "],
   [/结算完成：金币 /g, "Settlement done: gold "],
   [/，维护费 /g, ", upkeep "],
@@ -239,3 +277,6 @@ export function TDeep(text: string): string {
   }
   return out;
 }
+
+
+

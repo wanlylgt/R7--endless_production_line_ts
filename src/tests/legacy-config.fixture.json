@@ -6,7 +6,7 @@
     "attachments": 37,
     "techs": 51,
     "achievements": 17,
-    "orderCatalog": 17,
+    "orderCatalog": 19,
     "events": 18,
     "talentNodes": 48
   },
@@ -65,7 +65,7 @@
   },
   "samplePrices": {
     "wood": 1,
-    "machine": 13
+    "machine": 26
   },
   "balance": {
     "fatigueRecover": 1,

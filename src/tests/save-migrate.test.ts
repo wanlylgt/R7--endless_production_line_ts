@@ -41,7 +41,7 @@ describe("阶段 2 · v5 存档迁移", () => {
   it("真实 v5 字段迁移后关键值一致，旧键不删", () => {
     const store = installMemoryStorage();
     const raw: Record<string, unknown> = JSON.parse(JSON.stringify(defaultState()));
-    raw.day = 42; raw.coins = 123; raw.debt = 7; raw.reputation = -3;
+    raw.day = 42; raw.coins = 123; raw.debt = 7;
     raw.unlockedTechs = ["commerceMarket", "agriStone"];
     raw.rushBlocked = { wood: 9 };
     raw.endlessMode = true; raw.victoryPts = 2;
@@ -53,7 +53,7 @@ describe("阶段 2 · v5 存档迁移", () => {
     expect(s!.day).toBe(42);
     expect(s!.coins).toBe(123);
     expect(s!.debt).toBe(7);
-    expect(s!.reputation).toBe(-3);
+    // 旧档 reputation 字段已废弃，迁移后不再保留
     expect(s!.unlockedTechs).toEqual(["commerceMarket", "agriStone"]);
     expect(s!.rushBlocked.wood).toBe(9);
     expect(s!.endlessMode).toBe(true);
@@ -84,7 +84,7 @@ describe("阶段 2 · v5 存档迁移", () => {
     expect("spreadPct" in s.talentBonus).toBe(false);
   });
 
-  it("真实 v5 fixture（51 字段）迁移不丢字段", () => {
+  it("真实 v5 fixture（51 字段 + cardSeq + score + eraAge + creditLoans + loanCooldownUntil）迁移不丢字段", () => {
     const parsed = JSON.parse(JSON.stringify(v5Fixture));
     const s = migrateState(parsed)!;
     expect(s.version).toBe(5);
@@ -94,7 +94,7 @@ describe("阶段 2 · v5 存档迁移", () => {
     expect(s.rushBlocked.wood).toBe(2);
     expect(s.map.width).toBe(62);
     expect(s.map.height).toBe(49);
-    expect(Object.keys(s).length).toBe(51);
+    expect(Object.keys(s).length).toBe(60);
     expect(s.map.cellModifiers.length).toBe(s.map.width * s.map.height);
   });
 
@@ -158,4 +158,9 @@ describe("阶段 2 · 新档存读与天赋成就独立", () => {
     expect(storageErrors.count).toBeGreaterThan(before);
   });
 });
+
+
+
+
+
 

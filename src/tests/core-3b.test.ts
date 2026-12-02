@@ -44,13 +44,13 @@ describe("3B · 订单", () => {
     if (wood) expect(wood.need.wood).toBe(6);
   });
 
-  it("订单奖励口径 = 基础 + 科技 + 天赋 + 声望（上限 +4）", () => {
+  it("订单奖励口径 = 基础 + 科技 + 天赋", () => {
     const s = fresh();
-    s.reputation = 23; // +4
+
     s.talentBonus = { ...s.talentBonus, orderBonus: 1 };
     s.unlockedTechs = ["commerceOrders"];
     const o = buildOrdersForCycle(s, CONFIG, 0)[0];
-    const expectVal = o.reward + 2 + 1 + 4;
+    const expectVal = o.reward + 2 + 1;
     expect(orderRewardOf(s, CONFIG, o)).toBe(expectVal);
   });
 
@@ -87,10 +87,10 @@ describe("3B · 订单", () => {
     s.orderCycle = rushCycle;
     s.orderList = buildOrdersForCycle(s, CONFIG, rushCycle);
     s.fatigueNoticeShown = true;
-    s.reputation = 10;
+
     const sum = settleNight(s, CONFIG) as NightSummary;
     expect(s.rushExpired[rushOrder!.instanceId]).toBe(1);
-    expect(s.reputation).toBe(10 + CONFIG.orders.rush.repPenalty);
+
     expect(sum.penalties.some(p => p.indexOf("加急单") >= 0)).toBe(true);
     // 该模板下一周期被标记锁定（订单池还要求它被选中，故只断言锁定记录）
     expect(s.rushBlocked[rushOrder!.id]).toBe(rushCycle + CONFIG.orders.rush.blockCycles);
@@ -120,14 +120,14 @@ describe("3B · 供货协议", () => {
     }
     expect(s.contract).toBeNull();
     expect(s.contractDoneCount).toBe(1);
-    expect(s.reputation).toBe(CONFIG.contracts.finalRep);
+
   });
 
     it("逾期违约：追回双倍预付、金币不足转债务、扣声望", () => {
     const s = fresh();
     s.day = 40;
     s.coins = 5;
-    s.reputation = 0;
+
     s.contract = {
       res: "wood", per: 4, reward: 9, prepaid: 8,
       deliveries: 3, done: 0, startDay: 20, dueDay: 30
@@ -136,7 +136,7 @@ describe("3B · 供货协议", () => {
     settleContractCheck(s, CONFIG, sum);
     expect(s.coins).toBe(0);
     expect(s.debt).toBe(11); // 双倍预付 16，实收 5，欠 11
-    expect(s.reputation).toBe(CONFIG.contracts.breachRep);
+
     expect(sum.penalties.length).toBe(1);
   });
 });
@@ -157,3 +157,4 @@ describe("3B · 市场", () => {
     expect(marketSellPrice(s, CONFIG, "wood")).toBeLessThanOrEqual(CONFIG.market.prices.wood);
   });
 });
+

@@ -49,9 +49,9 @@ function place(state: GameState, id: string, key: string, extra: Partial<Facilit
 }
 
 describe("3C · 地力疲劳", () => {
-  it("开荒保护期（第 40 回合）不累积", () => {
+  it("开荒保护期（第 16 回合）不累积", () => {
     const s = fresh();
-    s.day = 40;
+    s.day = 16;
     place(s, cellOfType(s, "farmland"), "farm");
     endDayProduction(s, CONFIG);
     const f = Object.values(s.facilities)[0];
@@ -145,10 +145,10 @@ describe("3C · 旱灾 / 垄断 / 奇观", () => {
 describe("3C · 随机事件", () => {
   it("时代判定", () => {
     expect(eraKeyOfDay(CONFIG, 1)).toBe("pioneer");
-    expect(eraKeyOfDay(CONFIG, 40)).toBe("pioneer");
-    expect(eraKeyOfDay(CONFIG, 41)).toBe("growth");
-    expect(eraKeyOfDay(CONFIG, 121)).toBe("expansion");
-    expect(eraKeyOfDay(CONFIG, 241)).toBe("monopoly");
+    expect(eraKeyOfDay(CONFIG, 18)).toBe("pioneer");
+    expect(eraKeyOfDay(CONFIG, 19)).toBe("growth");
+    expect(eraKeyOfDay(CONFIG, 51)).toBe("expansion");
+    expect(eraKeyOfDay(CONFIG, 101)).toBe("monopoly");
   });
 
   it("第 41 夜先弹地力疲劳提示", () => {
@@ -202,9 +202,11 @@ describe("3C · 随机事件", () => {
     s.coins = 5;
     expect(chooseEventOption(s, CONFIG, 0)).toBe(true);
     expect(s.coins).toBe(2);
-    expect(s.reputation).toBe(2);
+    // 声望系统已移除，本用例只校验盗贼事件的三选一结构
     expect(s.pendingEvent).toBeNull();
     expect(s.eventLog.length).toBe(1);
     expect(eventById(CONFIG, "caravan")?.title).toBe("商队路过");
   });
 });
+
+

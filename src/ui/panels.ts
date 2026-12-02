@@ -8,7 +8,13 @@ import { computeOutputs, effectiveUpkeep, marketSellPrice, unionTierOf } from ".
 import { fatigueInfo } from "../core/fatigue";
 import { findUnionSquare, mergeUnionCost } from "../core/monopoly";
 import { activeOrderList, orderRewardOf, orderDeliveredToday, orderSlotCount, orderCycleOfDay } from "../core/orders";
-import { techEffect, talentEffect } from "../core/effects";
+import { scoreBonusPct } from "../core/score";
+import { ageOfState, ageLabel } from "../core/ages";
+import { activePolicy } from "../core/policy";
+import { assetValue, creditLimit, creditAvailable, debtOf, loanRatePct, loanOutstanding, overdueDaysOf, cooldownLeft, termDaysOf, mortgageOpen } from "../core/loans";
+import { pawnOpen, pawnValue } from "../core/pawn";
+
+
 import { regionUnlockCost } from "../core/regions";
 import { marketBuyPrice } from "../core/market";
 import { cardName, attachmentDef } from "../core/cards";
@@ -29,7 +35,7 @@ export interface PanelContext {
 }
 
 export function phaseText(state: GameState): string {
-  if (state.gameOver) return L(state.victory ? "大业功成" : "破产");
+  if (state.gameOver) return L(state.victory ? (state.ending || "大业功成") : "破产");
   if (state.endlessMode) return L("无尽经营");
   if (state.phase === "day") return L("建设阶段");
   if (state.phase === "summary") return L("结算阶段");
@@ -40,8 +46,15 @@ export function phaseText(state: GameState): string {
 export function renderTop(ctx: PanelContext): string {
   const { state, config } = ctx;
   const eraName = (config.decks as unknown as Record<string, { name: string }>)[state.era]?.name || state.era;
-  const interest = Math.max(0, config.balance.loan.interest - techEffect(state, config, "loanInterestReduce") - talentEffect(state, "loanInterestReduce"));
+  const rate = loanRatePct(state, config);
   const canEnd = state.phase === "day" && !state.gameOver;
+  const policy = activePolicy(state);
+  // 时代兴衰：黑暗 / 光明在 HUD 直接标出倍率，普通时代不占位置。
+  const age = ageOfState(state, config);
+  const agePct = (config.ages.multPct as unknown as Record<string, number>)[age];
+  const ageTag = age === "normal"
+    ? ""
+    : ` <small class="${age === "light" ? "ok" : "bad"}" title="${esc(L(ageLabel(age)))}">×${(agePct / 100).toFixed(2)}</small>`;
   return `
     <div class="top-left">
       <div class="top-day">${turnHtml(state.day)}</div>
@@ -50,9 +63,10 @@ export function renderTop(ctx: PanelContext): string {
     <div class="top-stats">
       <span class="stat coin">${resIcon("coin")}<b>${state.coins}</b> ${L("金币")}</span>
       <span class="stat ${state.debt > 0 ? "bad" : ""}">${L("债务")} <b>${state.debt}</b></span>
-      <span class="stat">${L("声望")} <b>${state.reputation}</b></span>
+      <span class="stat">${L("评分")} <b>${state.score || 0}</b>/${config.victoryScore}${scoreBonusPct(state, config) > 0 ? ` <small class="ok">+${scoreBonusPct(state, config)}%</small>` : ""}${ageTag}</span>
+      ${policy ? `<span class="stat" title="${esc(L(policy.desc))}">${L("政策")} <b>${esc(L(policy.name))}</b></span>` : ""}
       <span class="stat">${L("设施")} <b>${Object.keys(state.facilities).length}</b></span>
-      <span class="stat">${L("利息")} <b>${interest}</b></span>
+      <span class="stat">${L("利率")} <b>${rate.toFixed(1)}%</b></span>
     </div>
     <div class="top-actions">
       <button class="btn primary" data-act="settle" ${canEnd ? "" : "disabled"}>${L("结束本日 · 结算")}</button>
@@ -89,8 +103,8 @@ export function renderMarket(ctx: PanelContext): string {
         <span class="mname" title="${L("库存")} ${stock}">${resIcon(k)}${esc((config.resources as unknown as Record<string, { name: string }>)[k]?.name || k)}</span>
         <span class="mprice">${L("买")} ${buy} · ${L("卖")} ${sell}</span>
         <span class="mbtns">
-          <button class="mini" data-act="market-buy" data-res="${esc(k)}" ${state.coins < buy || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("买1")}</button>
-          <button class="mini" data-act="market-sell" data-res="${esc(k)}" ${stock < 1 || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("卖1")}</button>
+          <button class="mini buy" data-act="market-buy" data-res="${esc(k)}" ${state.coins < buy || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("买1")}</button>
+          <button class="mini sell" data-act="market-sell" data-res="${esc(k)}" ${stock < 1 || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("卖1")}</button>
         </span>
       </div>`;
   }).join("");
@@ -100,7 +114,30 @@ export function renderMarket(ctx: PanelContext): string {
 export function renderFinance(ctx: PanelContext): string {
   const { state, config } = ctx;
   const LN = config.balance.loan;
-  const interest = Math.max(0, LN.interest - techEffect(state, config, "loanInterestReduce") - talentEffect(state, "loanInterestReduce"));
+  const rate = loanRatePct(state, config);
+  const debt = debtOf(state, config);
+  const assets = assetValue(state, config);
+  const limit = creditLimit(state, config);
+  const available = creditAvailable(state, config);
+  const overdueDays = overdueDaysOf(state, config);
+  const locked = overdueDays > 0;
+  const cool = cooldownLeft(state);
+  const mOpen = mortgageOpen(state);
+  const mLimit = creditLimit(state, config, "mortgage");
+  const mAvailable = creditAvailable(state, config, "mortgage");
+  // 单笔上限：一次别让人借到 0 或者超过可用额度。
+  const maxOne = Math.max(1, Math.min(available, limit));
+  const maxMortgage = Math.max(1, Math.min(mAvailable, mLimit));
+  const suggest = Math.min(maxOne, Math.max(10, Math.round(maxOne / 2)));
+  const book = state.creditLoans.slice().sort((a, b) => a.day - b.day).slice(0, 4).map(l => {
+    const bal = loanOutstanding(l, state.day, config, rate, locked);
+    const due = l.day + termDaysOf(l, config);
+    const left = due - state.day;
+    const tail = locked ? `${L("逾期")} ${Math.max(0, -left)} ${L("回合")}`
+      : left <= 0 ? L("今日到期") : `${L("余")} ${left} ${L("回合")}`;
+    const tag = l.kind === "mortgage" ? ` <small class="bad">${L("抵押")}</small>` : "";
+    return `<div class="fin-line">${L("借")} ${l.principal}${tag} · ${L("欠")} <b>${bal}</b> · ${tail}</div>`;
+  }).join("");
   const pending = state.lastSummary as { coinChange?: number; upkeepPaid?: number; upkeepTarget?: number } | null;
   const maxAbs = Math.max(1, ...state.reportHistory.map(h => Math.abs(h.change)));
   const bars = state.reportHistory.length
@@ -110,14 +147,22 @@ export function renderFinance(ctx: PanelContext): string {
         return `<i class="bar ${cls}" style="height:${hgt}px" title="${dayText(h.day)}：${h.change >= 0 ? "+" : ""}${h.change}"></i>`;
       }).join("")
     : `<span class="hint">${L("尚无结算记录")}</span>`;
+  const canBorrow = !locked && cool <= 0 && available > 0 && state.loansToday < LN.maxPerDay && state.phase === "day" && !state.gameOver;
+  const canMortgage = !locked && cool <= 0 && mOpen && mAvailable > 0 && state.loansToday < LN.maxPerDay && state.phase === "day" && !state.gameOver;
   return `
-    <div class="panel-head"><h3>${L("财务")}</h3><small>${L("贷款")} ${LN.amount} / ${L("利息")} ${interest} / ${L("上限")} ${LN.maxDebt}</small></div>
+    <div class="panel-head"><h3>${L("财务")}</h3><small>${L("信用")} ${limit} · ${rate.toFixed(1)}%/${L("回合")} · ${LN.termDays} ${L("回合内还清")}</small></div>
+    <div class="fin-line">${L("资产")} <b>${assets}</b> · ${L("可借")} <b class="${locked || cool > 0 ? "bad" : "ok"}">${available}</b> · ${L("债务")} <b class="${debt > 0 ? "bad" : ""}">${debt}</b></div>
     <div class="fin-line">${L("本日已贷")} <b>${state.loansToday}</b>/${LN.maxPerDay} · ${L("累计")} <b>${state.loansTotal}</b> ${L("次")}</div>
-    <div class="fin-line">${L("债务")} <b class="bad">${state.debt}</b> · ${L("每日自动还")} ${config.balance.debtRepayPerDay}</div>
+    ${locked ? `<div class="fin-line bad">${L("逾期")} ${overdueDays} ${L("回合")} · ${L("信用冻结")}</div>` : ""}
+    ${!locked && cool > 0 ? `<div class="fin-line bad">${L("冷却")} ${cool} ${L("回合")}</div>` : ""}
+    ${mOpen ? `<div class="fin-line">${L("抵押额度")} <b>${mLimit}</b> · ${LN.mortgagePct}%/${L("回合")} · ${LN.mortgageTermDays} ${L("回合")}</div>` : ""}
+    ${book}
     ${state.merchantStipend > 0 ? `<div class="fin-line ok">${L("商人资助")} <b>+${state.merchantStipend}</b> ${L("金币/回合")}</div>` : ""}
     <div class="fin-btns">
-      <button class="mini" data-act="loan" ${state.loansToday >= LN.maxPerDay || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("贷款")} ${LN.amount}</button>
-      <button class="mini" data-act="repay" ${state.debt <= 0 || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("还款")} ${config.balance.manualRepayAmount}</button>
+      <input class="loan-amt" type="number" min="1" max="${canMortgage && !canBorrow ? maxMortgage : maxOne}" step="10" value="${suggest}" ${canBorrow || canMortgage ? "" : "disabled"} style="width:68px" aria-label="${L("贷款金额")}" />
+      <button class="mini" data-act="loan" ${canBorrow ? "" : "disabled"}>${L("借款")}</button>
+      ${mOpen ? `<button class="mini" data-act="mortgage" ${canMortgage ? "" : "disabled"}>${L("抵押")}</button>` : ""}
+      <button class="mini" data-act="repay" ${debt <= 0 || state.phase !== "day" || state.gameOver ? "disabled" : ""}>${L("还款")}</button>
     </div>
     <div class="fin-summary">${pending ? `${L("上日")} ${L("金币")} ${pending.coinChange !== undefined && pending.coinChange >= 0 ? "+" : ""}${pending.coinChange} · ${L("维护")} ${pending.upkeepPaid}/${pending.upkeepTarget}` : "—"}</div>
     <div class="spark">${bars}</div>`;
@@ -137,6 +182,8 @@ export function renderHand(ctx: PanelContext): string {
     const n = g.cards.length;
     const name = cardName(config, card);
     const def = facilityDef(config, card.key);
+    const icoUrl = assetUrl("f_" + card.key);
+    const ico = icoUrl ? `<img class="card-ico" src="${esc(icoUrl)}" alt="" draggable="false" />` : "";
     const body = `<div class="card-sub">${def ? esc(fmtAmounts(config, facilityOutputs(def, 1))) : esc(L("未知卡牌"))}</div>
         <div class="card-actions">
           <button class="mini ${buildCardId === card.id ? "active" : ""}" data-act="card-build" data-card="${esc(card.id)}" ${state.phase !== "day" ? "disabled" : ""}>${buildCardId === card.id ? L("取消选址") : L("建造")}</button>
@@ -145,7 +192,7 @@ export function renderHand(ctx: PanelContext): string {
     return `<div class="card ${buildCardId === card.id ? "selected" : ""}"
       draggable="true" data-drag-card="${esc(card.id)}" data-drag-kind="facility">
       ${n > 1 ? `<span class="card-count" title="${L("持有")} ${n} ${L("张")}">${n}</span>` : ""}
-      <div class="card-title">${esc(name)}</div>${body}
+      <div class="card-main">${ico}<div class="card-text"><div class="card-title">${esc(name)}</div>${body}</div></div>
     </div>`;
   }).join("");
   return `
@@ -190,7 +237,7 @@ export function renderArtifacts(ctx: PanelContext): string {
   return `
     <div class="panel-head"><h3>${L("器物栏")} <small>${state.artifacts.length} ${L("件")}</small></h3>
       <small>${L("不占手牌 · 拖到建筑")}</small></div>
-    <div class="art-list">${items || `<span class="hint">${L("暂无器物。研究器物科技后每回合有概率获得；宝石招来的访客也会赠予。")}</span>`}</div>`;
+    <div class="art-list">${items || `<span class="hint">${L("暂无器物")}</span>`}</div>`;
 }
 
 export function renderOrders(ctx: PanelContext): string {
@@ -245,9 +292,21 @@ export function renderOrders(ctx: PanelContext): string {
       <button class="mini" data-act="contract-sign" ${state.phase === "day" ? "" : "disabled"}>${L("签订")}</button>
     </div>`;
   }
-  return `<div class="panel-head"><h3>${L("订单")}</h3><small>${L("声望加成")} ${Math.max(-2, Math.min(4, Math.floor(state.reputation / 5)))}</small></div>${body}${contract}`;
+  // 资源胜利：一次性交割一批成品库存，达成即胜（不看联合体、不扣金币、无期限）。
+  const R = config.victoryPaths.resource;
+  const need = R.needs as unknown as Record<string, number>;
+  const ready = Object.keys(need).every(k => (state.resources[k] || 0) >= need[k]);
+  const needHtml = Object.keys(need).map(k => {
+    const have = state.resources[k] || 0;
+    return `<span class="${have >= need[k] ? "ok" : "bad"}">${esc((config.resources as unknown as Record<string, { name: string }>)[k]?.name || k)} ${have}/${need[k]}</span>`;
+  }).join(" · ");
+  const resourceCard = `<div class="contract ${ready ? "" : "blocked"}">
+      <div class="order-title">${L(R.name)}</div>
+      <div class="order-need">${needHtml}</div>
+      <button class="mini" data-act="resource-win" ${ready && state.phase === "day" && !state.gameOver && !state.victory ? "" : "disabled"}>${L("交割")}</button>
+    </div>`;
+  return `<div class="panel-head"><h3>${L("订单")}</h3></div>${body}${contract}${resourceCard}`;
 }
-
 export function renderLog(ctx: PanelContext): string {
   const logs = (ctx.state.logs as { day: number; text: string; type?: string }[]).slice(-45).reverse();
   const rows = logs.map(l => `<div class="log-line ${esc(l.type || "info")}"><span class="log-day">D${l.day}</span>${esc(TDeep(l.text))}</div>`).join("");
@@ -258,7 +317,7 @@ export function renderTileDetail(ctx: PanelContext): string {
   const { state, config, buildCardId } = ctx;
   const id = state.selectedCellId;
   if (!id) {
-    return `<div class="tile-empty">${L("点击地图上任意地块查看详情。")}<div class="hint">${L("滚轮缩放 · 拖动平移 · 高亮格为当前选中")}</div></div>`;
+    return `<div class="tile-empty">${L("点击地图上任意地块查看详情。")}</div>`;
   }
   const tile = getTile(state, id);
   if (!tile) return `<div class="tile-empty">${L("地块无效。")}</div>`;
@@ -270,7 +329,7 @@ export function renderTileDetail(ctx: PanelContext): string {
     </div>`;
 
   if (tile.type === "ocean") {
-    return `<div class="tile">${header}<div class="tile-sub">${L("🌊 海洋，不可建造、不可解锁。陆地集中在海洋环绕的中央区域。")}</div></div>`;
+    return `<div class="tile">${header}<div class="tile-sub">${L("海洋 · 不可建造")}</div></div>`;
   }
 
   if (!tile.unlocked) {
@@ -279,9 +338,9 @@ export function renderTileDetail(ctx: PanelContext): string {
     const explored = !exploreTech || state.unlockedTechs.indexOf(exploreTech) >= 0;
     const techNameText = exploreTech ? techName(config, exploreTech) : "";
     return `<div class="tile">${header}
-      <div class="tile-sub">${L("🔒 未解锁区域，完成对应区域探索后可用金币购买。")}</div>
+      <div class="tile-sub">${L("未解锁区域")}</div>
       ${explored ? "" : `<div class="tile-sub bad">${L("尚未踏勘：需先研究科技")}「${esc(techNameText)}」</div>`}
-      <button class="btn" data-act="unlock-region" data-region="${esc(tile.region)}"
+      <button class="btn unlock" data-act="unlock-region" data-region="${esc(tile.region)}"
         ${!explored || state.coins < cost || state.phase !== "day" ? "disabled" : ""}>
         ${explored ? `${L("解锁")} ${esc(placeName(region ? region.name : ""))}（${cost} ${L("金币")}）` : `${L("未踏勘")} · ${esc(techNameText)}`}
       </button>
@@ -306,7 +365,7 @@ export function renderTileDetail(ctx: PanelContext): string {
       ? `<button class="btn ghost" data-act="terraform-open" data-cell="${esc(tile.id)}">${L("地形改造")}（${tfOpts.length} ${L("种可选")}）</button>`
       : `<div class="tile-sub">${L("地形改造需先研究整地工程")}。</div>`;
     return `<div class="tile">${header}
-      <div class="tile-sub">${L("空置 · 从手牌点「建造」后点此格，或把设施卡拖到地图上。")}</div>
+      <div class="tile-sub">${L("空置")}</div>
       ${mods}
       ${tfLine}
       ${buildCardId ? `<button class="btn primary" data-act="build-here" data-cell="${esc(tile.id)}" ${canPlace ? "" : "disabled"}>${canPlace ? L("在此建造") + " " + esc(cardDef ? cardDef.name : "") : L("此地形不可建造该设施")}</button>` : ""}
@@ -323,14 +382,18 @@ export function renderTileDetail(ctx: PanelContext): string {
   const mod = (tile.modifiers as unknown as Record<string, { label?: string; mult?: number; flat?: Record<string, number> }>)[f.key];
   const modText = mod ? [mod.label, mod.flat ? Object.keys(mod.flat).map(r => (mod.flat![r] > 0 ? "+" : "") + mod.flat![r] + " " + ((config.resources as unknown as Record<string, { name: string }>)[r]?.name || r)).join("，") : ""].filter(Boolean).join("：") : "";
   const fat = fatigueInfo(state, config, tile, f);
+  // 疲劳可视化：4 个圆点（阈值内灰→黄，满值转红），纯文字提示玩家基本不看。
+  const fatVal = f.fatigue || 0;
+  const fatDots = (max: number, val: number) =>
+    `<span class="fat-dots">${Array.from({ length: max }).map((_, i) => `<i class="fd${i < val ? " on" : ""}${val >= max ? " max" : ""}"></i>`).join("")}</span>`;
   const fatLine = fat
     ? (state.day >= config.fatigue.startDay
         ? (isEn()
-          ? `<div class="tile-sub">Soil fatigue ${f.fatigue || 0}/${fat.threshold} · at max, ${esc((config.resources as unknown as Record<string, { name: string }>)[fat.res]?.name || fat.res)} output −1 (recovers ${config.fatigue.recoverPerNight} per night if switched or idled)${(f.fatigue || 0) >= fat.threshold ? ' <span class="badge warn">Fatigued</span>' : ""}</div>`
-          : `<div class="tile-sub">地力疲劳 ${f.fatigue || 0}/${fat.threshold} · 满值 ${esc((config.resources as unknown as Record<string, { name: string }>)[fat.res]?.name || fat.res)} 产出 -1（换产/停产每晚恢复 ${config.fatigue.recoverPerNight}）${(f.fatigue || 0) >= fat.threshold ? ' <span class="badge warn">疲劳中</span>' : ""}</div>`)
+          ? `<div class="tile-sub">${fatDots(fat.threshold, fatVal)}Fatigue ${fatVal}/${fat.threshold}${fatVal >= fat.threshold ? ' <span class="badge warn">−1 output</span>' : ""}</div>`
+          : `<div class="tile-sub">${fatDots(fat.threshold, fatVal)}地力疲劳 ${fatVal}/${fat.threshold}${fatVal >= fat.threshold ? ' <span class="badge warn">产出 -1</span>' : ""}</div>`)
         : (isEn()
-          ? `<div class="tile-sub">Soil status: clearing grace period (fatigue builds from turn ${config.fatigue.startDay})</div>`
-          : `<div class="tile-sub">地力状态：开荒保护期（第 ${config.fatigue.startDay} 回合起累积）</div>`))
+          ? `<div class="tile-sub">${fatDots(fat.threshold, fatVal)}Grace period</div>`
+          : `<div class="tile-sub">${fatDots(fat.threshold, fatVal)}保护期</div>`))
     : "";
 
   const stageName = def.upgrades && def.upgrades.length ? def.upgrades[Math.min(level, def.upgrades.length) - 1].name : L("固定设施");
@@ -362,7 +425,7 @@ export function renderTileDetail(ctx: PanelContext): string {
       const next = def.upgrades[level];
       const techOk = !next.requiresTech || state.unlockedTechs.indexOf(next.requiresTech) >= 0;
       const afford = Object.keys(next.cost || {}).every(k => (k === "coin" ? state.coins : state.resources[k] || 0) >= (next.cost || {})[k]);
-      upgrade = `<button class="btn" data-act="tile-upgrade" data-cell="${esc(tile.id)}" ${state.phase !== "day" || !techOk || !afford ? "disabled" : ""}>
+      upgrade = `<button class="btn build" data-act="tile-upgrade" data-cell="${esc(tile.id)}" ${state.phase !== "day" || !techOk || !afford ? "disabled" : ""}>
         ${L("升级到")} ${esc(next.name)}（${esc(fmtCost(config, next.cost || {}))}${techOk ? "" : " · " + L("需科技")}）</button>`;
     } else {
       upgrade = `<div class="tile-sub ok">${L("已达最高阶段")}</div>`;
@@ -378,9 +441,9 @@ export function renderTileDetail(ctx: PanelContext): string {
         ? Object.keys(tier.inputs).map(r => `${tier.inputs![r]} ${resNameOf(r)}`).join(" + ")
         : "";
       const insPart = insTxt ? `${L("每回合备货")} ${esc(insTxt)}，` : "";
-      union = `<div class="tile-sub"><span class="union-badge">${f.union === 2 ? L("托拉斯 3×3") : L("联合体 2×2")}</span> ${L("专属配方")}：${insPart}<b>${L("整块")}</b>${L("每回合产出")} ${esc(fmtDelta(config, outs))}（${L("由方阵左上格统一结算")}，${L("纯增强，不额外维护")}）；${L("不可拆除")}。</div>`;
+      union = `<div class="tile-sub"><span class="union-badge">${f.union === 2 ? L("托拉斯 3×3") : L("联合体 2×2")}</span> ${insPart}<b>${L("整块")}</b>${L("每回合产出")} ${esc(fmtDelta(config, outs))}；${L("不可拆除")}。</div>`;
     } else {
-      union = `<div class="tile-sub"><span class="union-badge">${f.union === 2 ? L("托拉斯 3×3") : L("联合体 2×2")}</span> ${L("成员")}：${L("每项产出")} +${f.union === 2 ? L("基础×75%（查表）") : config.monopoly.flatI}，${L("不可拆除")}。</div>`;
+      union = `<div class="tile-sub"><span class="union-badge">${f.union === 2 ? L("托拉斯 3×3") : L("联合体 2×2")}</span> ${L("每项产出")} +${f.union === 2 ? "75%" : config.monopoly.flatI}，${L("不可拆除")}。</div>`;
     }
   } else if (state.unlockedTechs.indexOf("monopolyI") >= 0) {
     const sq2 = findUnionSquare(state, tile.id, 2);
@@ -390,9 +453,11 @@ export function renderTileDetail(ctx: PanelContext): string {
     if (b2 || b3) union = `<div class="tile-sub">${L("资本垄断")}：${b2}${b3}</div>`;
   }
 
+  const facArt = assetUrl("f_" + f.key);
   return `<div class="tile">
     ${header}
     <div class="facility-head">
+      ${facArt ? `<img class="fac-ico" src="${esc(facArt)}" alt="" draggable="false" />` : ""}
       <span class="fac-name">${esc(def.name)}</span>
       <span class="badge ${disabled ? "warn" : "good"}">${disabled ? L("本回合停摆") : L("运行中")}</span>
       <span class="badge">L${level} · ${esc(stageName)}</span>
@@ -404,9 +469,10 @@ export function renderTileDetail(ctx: PanelContext): string {
     <div class="slot-row">${slots}</div>
     ${equipSlots}
     ${union}
-    <div class="tile-sub hint">${L("按住这座建筑可拖到别的空地搬家（等级/已投料跟着走），拖到右侧手牌区即取回手牌。")}</div>
+    <div class="tile-sub hint">${L("拖动可搬家 · 拖到手牌区即取回")}</div>
     <div class="tile-actions">${upgrade}
-      <button class="btn ghost" data-act="tile-remove" data-cell="${esc(tile.id)}" ${state.phase !== "day" || f.union ? "disabled" : ""}>${L("拆除回手牌")}</button>
+      <button class="btn danger" data-act="tile-remove" data-cell="${esc(tile.id)}" ${state.phase !== "day" || f.union ? "disabled" : ""}>${L("拆除回手牌")}</button>
+      ${pawnOpen(state) ? `<button class="btn danger" data-act="tile-pawn" data-cell="${esc(tile.id)}" ${state.phase !== "day" || f.union ? "disabled" : ""}>${L("典当")} +${pawnValue(config, f.key, f.level)}</button>` : ""}
     </div>
   </div>`;
 }
@@ -449,7 +515,7 @@ export function renderTerraformMenu(ctx: PanelContext): string {
     <div class="popover tf" onclick="event.stopPropagation()">
       <div class="popover-title">${L("地形改造")}</div>
       <div class="popover-body">${rows}</div>
-      <div class="popover-note">${L("改造消耗建材与金币，并清掉该格原有的 ± 地块加成；格子必须先腾空。")}</div>
+      <div class="popover-note">${L("消耗建材 · 该格需腾空")}</div>
       <button class="mini ghost" data-act="terraform-cancel">${L("取消")}</button>
     </div>
   </div>`;
@@ -463,12 +529,13 @@ export function renderModal(ctx: PanelContext): string {  const { state, config 
     return renderEventModal(ctx);
   }
   if (state.gameOver) {
-    return renderGameOverModal(state);
+    return renderGameOverModal(state, config);
   }
   return "";
 }
 
 function renderSummaryModal(state: GameState, config: Config): string {
+  const goalLine = `<div class="sum-line hint">${L("评分")} ${state.score || 0}/${config.victoryScore}</div>`;
   const s = state.lastSummary as {
     day: number; produced: Record<string, number>; consumed: Record<string, number>;
     penalties: string[]; upkeepPaid: number; upkeepTarget: number; coinChange: number;
@@ -495,6 +562,7 @@ function renderSummaryModal(state: GameState, config: Config): string {
       ${s.repay ? `<div class="sum-line">${L("自动还债")} ${s.repay}</div>` : ""}
       ${s.disabled.length ? `<div class="sum-line bad">${L("停摆：")}${esc(s.disabled.join("、"))}</div>` : ""}
       ${s.skipped.length ? `<div class="sum-line">${L("跳过：")}${esc(s.skipped.join("、"))}</div>` : ""}
+      ${goalLine}
       <div class="modal-actions"><button class="btn primary" data-act="continue">${L("继续（进入下一回合）")}</button></div>
     </div>
   </div>`;
@@ -554,11 +622,14 @@ export function setPreview(fn: PreviewFn): void {
   previewParts = fn;
 }
 
-function renderGameOverModal(state: GameState): string {
+function renderGameOverModal(state: GameState, config: Config): string {
   if (state.victory) {
+    const built = Object.keys(state.facilities).length;
+    const techs = (state.unlockedTechs || []).length;
     return `<div class="modal-back"><div class="modal victory">
-      <h2>🏆 ${L("大业功成")}</h2>
+      <h2>🏆 ${L(state.ending || "大业功成")}</h2>
       <p>${turnText(state.day)}${L("达成胜利结算，获得天赋点")} ${state.victoryPts}。</p>
+      <div class="sum-line hint">${L("评分")} ${state.score || 0}/${config.victoryScore} · ${L("建筑")} ${built} · ${L("科技")} ${techs}</div>
       <div class="modal-actions">
         <button class="btn primary" data-act="endless">${L("继续无尽经营")}</button>
         <button class="btn ghost" data-act="new-game">${L("重开一局")}</button>
@@ -568,7 +639,6 @@ function renderGameOverModal(state: GameState): string {
   return `<div class="modal-back"><div class="modal gameover">
     <h2>${L("产线破产")}</h2>
     <p>${turnText(state.day)}${L("，连续无法支付维护费。共运营")} ${facs} ${L("座设施，持有")} ${state.coins} ${L("金币")}。</p>
-    <p class="hint">${L("提示：可用少量贷款周转，或先卖出库存回血。")}</p>
     <div class="modal-actions"><button class="btn primary" data-act="new-game">${L("重新开始")}</button>
       <button class="btn ghost" data-act="menu-open">${L("返回菜单")}</button></div>
   </div></div>`;
@@ -585,4 +655,9 @@ export function facilityCountText(state: GameState): string {
   const n = facilityTiles(state).length;
   return isEn() ? `${n} bldg.` : n + " 座";
 }
+
+
+
+
+
 

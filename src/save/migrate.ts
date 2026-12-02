@@ -3,6 +3,7 @@
 import CONFIG from "../config/index";
 import { defaultState, type GameState, type FacilityState, type TalentBonus } from "../core/state";
 import { exploreTechForRegion, makeInputSlots } from "../core/map";
+import { debtOf } from "../core/loans";
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -149,7 +150,7 @@ export function migrateState(data: unknown): GameState | null {
   s.dayOrders = Array.isArray(data.dayOrders) ? (data.dayOrders as GameState["dayOrders"]).slice() : [];
   s.rushExpired = isObj(data.rushExpired) ? data.rushExpired as Record<string, number> : {};
   s.rushBlocked = isObj(data.rushBlocked) ? data.rushBlocked as Record<string, number> : {};
-  s.reputation = typeof data.reputation === "number" ? data.reputation : 0;
+  // 声望系统已移除（旧档里的 reputation 字段直接忽略）。
   s.fatigueNoticeShown = !!data.fatigueNoticeShown;
   s.contract = isObj(data.contract) && typeof data.contract.res === "string"
     ? data.contract as unknown as GameState["contract"] : null;
@@ -180,6 +181,30 @@ export function migrateState(data: unknown): GameState | null {
   s.eventSeenIds = Array.isArray(data.eventSeenIds) ? (data.eventSeenIds as string[]) : [];
   s.eventLog = Array.isArray(data.eventLog) ? (data.eventLog as unknown[]).slice(-40) : [];
   s.pendingEvent = isObj(data.pendingEvent) && typeof data.pendingEvent.id === "string" ? data.pendingEvent : null;
+  // 时代政策：老存档没有该字段，补 null（下次进入新时代时正常弹出三选一）。
+  const policyRaw = data.eraPolicy;
+  s.eraPolicy = isObj(policyRaw) && typeof policyRaw.era === "string" && typeof policyRaw.id === "string"
+    ? { era: policyRaw.era, id: policyRaw.id } : null;
+  // 时代兴衰：老存档没有该字段，按普通时代起步（下次结算会自动重算）。
+  s.eraAge = data.eraAge === "dark" || data.eraAge === "light" ? data.eraAge : "normal";
+  // 信用贷款：老存档只有单个 debt 数字，没有逐笔记录。
+  // 老档的 debt 视为一笔「当天放款」的贷款，余额按它继续滚，避免直接抹掉玩家的欠款。
+  const savedLoans = Array.isArray(data.creditLoans) ? (data.creditLoans as unknown[]) : [];
+  s.creditLoans = savedLoans
+    .map(l => {
+      const obj = l as { principal?: unknown; day?: unknown; kind?: unknown };
+      const principal = typeof obj.principal === "number" ? Math.max(0, Math.floor(obj.principal)) : 0;
+      const day = typeof obj.day === "number" ? obj.day : s.day;
+      const kind = obj.kind === "mortgage" ? "mortgage" as const : "normal" as const;
+      return principal > 0 ? { principal, day, kind } : null;
+    })
+    .filter((l): l is { principal: number; day: number; kind: "normal" | "mortgage" } => !!l);
+  if (!s.creditLoans.length) {
+    const legacyDebt = typeof data.debt === "number" ? Math.floor(data.debt) : 0;
+    s.creditLoans = legacyDebt > 0 ? [{ principal: legacyDebt, day: s.day, kind: "normal" }] : [];
+  }
+  s.loanCooldownUntil = typeof data.loanCooldownUntil === "number" ? Math.max(0, data.loanCooldownUntil) : 0;
+  s.debt = debtOf(s, CONFIG);
   s.drought = isObj(data.drought) && typeof data.drought.key === "string" && typeof data.drought.until === "number" && data.drought.until > 0
     ? data.drought as unknown as GameState["drought"] : null;
   s.merchantStipend = typeof data.merchantStipend === "number" && data.merchantStipend > 0 ? data.merchantStipend : 0;

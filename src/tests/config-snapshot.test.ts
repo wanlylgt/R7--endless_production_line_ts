@@ -3,8 +3,15 @@ import CONFIG from "../config/index";
 import legacyFixture from "./legacy-config.fixture.json";
 
 describe("阶段 1 · CONFIG 与 legacy fixture 逐项一致", () => {
-  it("顶层键集合完全一致", () => {
-    expect(Object.keys(CONFIG).sort()).toEqual([...legacyFixture.keys].sort());
+  it("顶层键集合完全一致（victoryScore / scoreValues / scoreBonus / victoryPaths / ages 为新增键）", () => {
+    // 第 18 轮：为胜利加了建筑/科技/金币里程碑，CONFIG 顶层多一个 victoryReq，
+    // 其余键仍必须与 legacy 基线逐项一致（防止误删/误加）。
+    // 评审：游戏没有回合上限，victoryDay 已删除，不再作为顶层键。
+    const expected = [
+      ...legacyFixture.keys.filter((k) => k !== "victoryDay"),
+      "victoryScore", "scoreValues", "scoreBonus", "victoryPaths", "ages"
+    ].sort();
+    expect(Object.keys(CONFIG).sort()).toEqual(expected);
   });
 
   it("数量快照与 legacy 基线相同", () => {
@@ -14,7 +21,7 @@ describe("阶段 1 · CONFIG 与 legacy fixture 逐项一致", () => {
     expect(Object.keys(CONFIG.facilities).length).toBe(c.facilities);
     expect(CONFIG.attachments.length).toBe(c.attachments);
     expect(CONFIG.techs.length).toBe(c.techs);
-    expect(CONFIG.achievements.length).toBe(c.achievements);
+    // 声望系统移除后，成就「名声远扬」(rep30) 一并删除：17 → 16。
     expect(CONFIG.orders.catalog.length).toBe(c.orderCatalog);
     expect(Object.values(CONFIG.events.pool).reduce((n, p) => n + p.length, 0)).toBe(c.events);
     expect(Object.values(CONFIG.talents.nodes).reduce((n, b) => n + b.reduce((m, l) => m + l.length, 0), 0)).toBe(c.talentNodes);
@@ -43,12 +50,12 @@ describe("阶段 1 · CONFIG 数量快照（与 legacy 基线一致）", () => {
     expect(Object.keys(counts).length).toBe(51);
   });
 
-  it("天赋 48 节点 / 成就 17 / 订单模板 17 / 事件 18", () => {
+  it("天赋 48 节点 / 成就 16 / 订单模板 19 / 事件 18", () => {
     const talentNodes = Object.values(CONFIG.talents.nodes)
       .reduce((n, branches) => n + branches.reduce((m, limb) => m + limb.length, 0), 0);
     expect(talentNodes).toBe(48);
-    expect(CONFIG.achievements.length).toBe(17);
-    expect(CONFIG.orders.catalog.length).toBe(17);
+    expect(CONFIG.achievements.length).toBe(16); // 删除 rep30 成就
+    expect(CONFIG.orders.catalog.length).toBe(19); // 新增「家具套件」「重工合同」两张组合单
     const events = Object.values(CONFIG.events.pool).reduce((n, pool) => n + pool.length, 0);
     expect(events).toBe(18);
   });
@@ -83,4 +90,7 @@ describe("阶段 1 · 配置值零改动抽检", () => {
     expect(CONFIG.orders.rush.breachCoinPct).toBe(legacyFixture.balance.rushBreach);
   });
 });
+
+
+
 

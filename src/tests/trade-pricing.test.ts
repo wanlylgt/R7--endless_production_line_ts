@@ -165,7 +165,7 @@ describe("贸易站 · 金钱纠纷事件", () => {
     const tradeIds = ["tradeFire", "tradeBigOrder", "tradeDebt", "tradeSilver"];
     const pool = (CONFIG.events.pool as unknown as Record<string, { id: string }[]>).expansion;
     const state = defaultState();
-    state.day = 200;
+    state.day = 75;
     state.fatigueNoticeShown = true;
     state.eventSeenIds = pool.filter(e => tradeIds.indexOf(e.id) < 0).map(e => e.id);
     for (let i = 0; i < 60; i++) {
@@ -180,7 +180,7 @@ describe("贸易站 · 金钱纠纷事件", () => {
     const tradeIds = ["tradeFire", "tradeBigOrder", "tradeDebt", "tradeSilver"];
     const pool = (CONFIG.events.pool as unknown as Record<string, { id: string }[]>).expansion;
     const state = defaultState();
-    state.day = 200;
+    state.day = 75;
     state.fatigueNoticeShown = true;
     placeTrade(state, 3, 3);
     state.eventSeenIds = pool.filter(e => tradeIds.indexOf(e.id) < 0).map(e => e.id);
@@ -189,4 +189,5 @@ describe("贸易站 · 金钱纠纷事件", () => {
     expect(tradeIds.indexOf((state.pendingEvent as PendingEvent).id)).toBeGreaterThan(-1);
   });
 });
+
 

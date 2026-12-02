@@ -133,7 +133,7 @@ describe("3A · 维护 / 债务 / 破产", () => {
     expect(sum.gameOver).toBe(false);
   });
 
-  it("金币不足自动贷款后支付", () => {
+  it("金币不足自动贷款后支付（只借缺口）", () => {
     const s = fresh();
     s.coins = 0;
     const id = findLandCell(s);
@@ -141,16 +141,18 @@ describe("3A · 维护 / 债务 / 破产", () => {
     const { active } = endDayProduction(s, CONFIG);
     const sum = endDayEconomy(s, CONFIG, active);
     expect(sum.loans.length).toBe(1);
-    expect(s.debt).toBe(11); // 10 + 利息 1
+    // 信用制：只借到刚好补上维护费缺口（1），不再固定借 10。
+    expect(s.debt).toBe(1);
     expect(s.loansToday).toBe(1);
     expect(sum.upkeepPaid).toBe(1);
-    expect(s.coins).toBe(9); // 贷款 10 - 维护 1
+    expect(s.coins).toBe(0);
     expect(sum.gameOver).toBe(false);
   });
 
   it("自动还债：按 3 金币/回合，债务减少", () => {
     const s = fresh();
     s.coins = 10;
+    s.creditLoans = [{ principal: 7, day: s.day }];
     s.debt = 7;
     const id = findLandCell(s);
     placeFacility(s, id, "lumberyard");
@@ -161,10 +163,11 @@ describe("3A · 维护 / 债务 / 破产", () => {
     expect(s.coins).toBe(6); // 10 - 1 维护 - 3 还债
   });
 
-  it("无力支付触发停摆与破产", () => {
+  it("无力支付触发停摆与破产（信用额度已用尽）", () => {
     const s = fresh();
     s.coins = 0;
-    s.debt = 50; // 达到上限，自动贷款失败
+    // 额度上限 500：占满后 creditAvailable = 0，自动救急借不到钱。
+    s.creditLoans = [{ principal: CONFIG.balance.loan.maxCredit, day: s.day }];
     s.unpaidDays = 2;
     const id = findLandCell(s);
     placeFacility(s, id, "lumberyard");
@@ -177,9 +180,9 @@ describe("3A · 维护 / 债务 / 破产", () => {
     expect(s.facilities[id].disabledOnDay).toBe(2);
   });
 
-  it("维护费增长：第 13 回合附加 +1", () => {
+  it("维护费增长：第 6 回合附加 +1", () => {
     const s = fresh();
-    s.day = 13;
+    s.day = 6;
     s.coins = 10;
     const id = findLandCell(s);
     placeFacility(s, id, "lumberyard");
@@ -198,3 +201,4 @@ describe("3A · 维护 / 债务 / 破产", () => {
     expect(totalUpkeepReduction(s)).toBe(5);
   });
 });
+

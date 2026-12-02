@@ -59,6 +59,10 @@ export const SHELL = `
 </div>
 <div id="modalRoot"></div>
 <div id="slotRoot"></div>
+`;
+
+// 全屏覆盖层挂到 body 而不是游戏画面里：渲染分辨率只缩放画面，设置/菜单这类整屏层要按窗口原生像素排。
+const OVERLAYS = `
 <div id="techOverlay" class="overlay" hidden></div>
 <div id="talentOverlay" class="overlay" hidden></div>
 <div id="achOverlay" class="overlay" hidden></div>
@@ -70,6 +74,7 @@ export const SHELL = `
 
 export function mountShell(root: HTMLElement): ShellRefs {
   root.innerHTML = SHELL;
+  document.body.insertAdjacentHTML("beforeend", OVERLAYS);
   const $ = (id: string): HTMLElement => {
     const el = document.getElementById(id);
     if (!el) throw new Error("缺少界面元素: " + id);

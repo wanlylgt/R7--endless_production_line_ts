@@ -1,8 +1,8 @@
 {
   "name": "endless-production-line-ts",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "description": "无尽产线：回合制卡牌式产线经营小游戏（Vite + TypeScript + Electron，中英双语）",
-  "author": "wanlylgt",
+  "author": "WanlyLGT",
   "license": "MIT",
   "repository": "https://gitee.com/wanlylgt/R7--endless_production_line_ts",
   "private": true,
@@ -32,7 +32,8 @@
     "asar": true,
     "electronDist": "node_modules/electron/dist",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
@@ -40,10 +41,16 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "portable"
       ],
-      "artifactName": "EndlessProductionLine-${version}.${ext}"
+      "artifactName": "EndlessProductionLine.${ext}"
+    },
+    "nsis": {
+      "artifactName": "EndlessProductionLine-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     }
   }
 }

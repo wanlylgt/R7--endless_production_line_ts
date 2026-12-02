@@ -81,13 +81,6 @@ export const achievements = [
     "big": false
   },
   {
-    "id": "rep30",
-    "name": "名声远扬",
-    "icon": "🌟",
-    "desc": "声望达到 30。",
-    "big": false
-  },
-  {
     "id": "farFrontier",
     "name": "远疆尽头的铁路",
     "icon": "🗺️",

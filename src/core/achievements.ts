@@ -5,6 +5,7 @@ import { loadJsonStore, saveJsonStore, ACHIEVEMENTS_KEY } from "../save/storage"
 import { talentsEarn } from "./talents";
 import { facilityDef } from "./defs";
 import { addLog } from "./util";
+import { addScore } from "./score";
 
 export interface AchStore {
   unlocked: Record<string, number>;
@@ -47,6 +48,8 @@ export function unlockAchievement(state: GameState, config: Config, id: string):
   saveAchStore(store);
   if (state && !state.gameOver) {
     state.runAchievements.push(id);
+    // 成就本身也计入经营评分（原先 scoreValues.achievement 没有任何调用点）。
+    addScore(state, config, "achievement");
     addLog(state, config, "🎉 达成成就「" + def.name + "」" + (def.big ? "（大成就：胜利时额外 +1 天赋点）" : "") + "。", "money");
   }
   return true;
@@ -70,7 +73,6 @@ export function checkAchievements(state: GameState, config: Config): void {
   if (orderTotal >= 10) unlockAchievement(state, config, "orders10");
   if (orderTotal >= 50) unlockAchievement(state, config, "orders50");
   if (state.contractDoneCount >= 1) unlockAchievement(state, config, "contract1");
-  if ((state.reputation || 0) >= 30) unlockAchievement(state, config, "rep30");
   const maxed = facIds.filter(c => {
     const f = state.facilities[c];
     const def = facilityDef(config, f.key);

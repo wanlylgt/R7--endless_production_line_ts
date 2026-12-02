@@ -55,6 +55,14 @@ export interface OrderInstance {
   deadline: number;
 }
 
+/** 一笔信用贷款：principal 是本金的**剩余值**（部分还款按比例缩减），day 是放款日。 */
+export interface CreditLoan {
+  principal: number;
+  day: number;
+  /** normal 普通信用贷（5%/回合、10 回合）/ mortgage 抵押贷（10%/回合、15 回合，仅黑暗时代）。 */
+  kind?: "normal" | "mortgage";
+}
+
 export interface DayOrderEntry {
   name: string;
   status: string;
@@ -71,6 +79,12 @@ export interface GameState {
   debt: number;
   unpaidDays: number;
   loansToday: number;
+  /** 发牌序号：保证同一回合二次发牌时卡牌 id 不重复（弃牌只删一张）。 */
+  cardSeq?: number;
+  /** 首次建成贸易站时提示过联合体玩法。 */
+  unionHintShown?: boolean;
+  /** 结算结局标识（大业功成 / 工业帝国 / 无债巨富），胜利弹窗按它出标题。 */
+  ending?: string;
   hand: { id: string; key: string; day: number; type?: string }[];
   map: MapData;
   unlockedRegions: string[];
@@ -89,7 +103,6 @@ export interface GameState {
   dayOrders: DayOrderEntry[];
   rushExpired: Record<string, number>;
   rushBlocked: Record<string, number>;
-  reputation: number;
   fatigueNoticeShown: boolean;
   eventStreak: number;
   eventEraCounts: Record<string, number>;
@@ -105,6 +118,23 @@ export interface GameState {
   victory: boolean;
   victoryRewarded: boolean;
   victoryPts: number;
+  /** 经营评分：累计到 CONFIG.victoryScore 即结算胜利。 */
+  score: number;
+  /** 已经提示过的评分节点（25/50/75%），避免日志刷屏。 */
+  scoreNotice?: number;
+  /** 已计过建造分的格子 id：同一格拆了重建不再加分（防刷分）。 */
+  scoredTiles: string[];
+  /** 科技胜利引导项目（装配总厂）：开工后每晚推进 1 格，断供则清零。 */
+  techProject: { turnsDone: number; turnsNeed: number } | null;
+  /** 时代政策：进入成长期 / 扩张期 / 垄断期时三选一，只保留最近一次选择。 */
+  eraPolicy: { era: string; id: string } | null;
+  /** 时代兴衰：dark 黑暗（新得分 ×75%）/ normal 普通 ×100% / light 光明 ×125%。 */
+  eraAge: "dark" | "normal" | "light";
+  /** 信用贷款：逐笔记录本金与放款日；余额按日复利，10 回合内还清。 */
+  creditLoans: CreditLoan[];
+  /** 贷款结清后的冷却截止回合（state.day 小于它时不能再借）。 */
+  loanCooldownUntil: number;
+
   endlessMode: boolean;
   talentBonus: TalentBonus;
   drought: { key: string; until: number } | null;
@@ -128,6 +158,7 @@ export function defaultState(): GameState {
     debt: 0,
     unpaidDays: 0,
     loansToday: 0,
+    cardSeq: 0,
     hand: [],
     map: generateMap(),
     unlockedRegions: [],
@@ -146,7 +177,6 @@ export function defaultState(): GameState {
     dayOrders: [],
     rushExpired: {},
     rushBlocked: {},
-    reputation: 0,
     fatigueNoticeShown: false,
     eventStreak: 0,
     eventEraCounts: {},
@@ -162,6 +192,14 @@ export function defaultState(): GameState {
     victory: false,
     victoryRewarded: false,
     victoryPts: 0,
+    score: 0,
+    scoreNotice: 0,
+    scoredTiles: [],
+    techProject: null,
+    eraPolicy: null,
+    eraAge: "normal",
+    creditLoans: [],
+    loanCooldownUntil: 0,
     endlessMode: false,
     talentBonus: {
       res: {}, coin: 0, unlockDiscount: 0, freeRegions: 0, fatigueThreshold: 0,
@@ -176,3 +214,5 @@ export function defaultState(): GameState {
     gameOver: false
   };
 }
+
+

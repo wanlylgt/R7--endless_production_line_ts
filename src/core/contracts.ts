@@ -70,10 +70,9 @@ export function deliverContract(state: GameState, config: Config): boolean {
   if (c.done >= c.deliveries) {
     const bonus = c.reward + talentEffect(state, "contractBonus");
     state.coins += bonus;
-    state.reputation += config.contracts.finalRep;
     state.contractDoneCount += 1;
     state.contract = null;
-    addLog(state, config, "供货协议履行完毕！尾款 +" + bonus + " 金币，声望 +" + config.contracts.finalRep + "。", "money");
+    addLog(state, config, "供货协议履行完毕！尾款 +" + bonus + " 金币。", "money");
   }
   return true;
 }
@@ -88,9 +87,8 @@ export function settleContractCheck(state: GameState, config: Config, summary: C
   state.coins -= paid;
   const shortfall = claw - paid;
   if (shortfall > 0) state.debt += shortfall;
-  state.reputation += config.contracts.breachRep;
   state.contract = null;
-  const text = "供货协议违约：逾期未交齐，追回预付 " + claw + " 金币（实收 " + paid + "），声望 " + config.contracts.breachRep + "。";
+  const text = "供货协议违约：逾期未交齐，追回预付 " + claw + " 金币（实收 " + paid + "）。";
   addLog(state, config, text, "bad");
   if (summary) summary.penalties.push(text);
 }

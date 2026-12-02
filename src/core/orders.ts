@@ -5,6 +5,18 @@ import type { Config } from "./config";
 import { techEffect, talentEffect } from "./effects";
 import { producedResourceMap } from "./facility";
 import { getRes, canAfford, spendCost, addLog } from "./util";
+import { addScoreFlat } from "./score";
+import { activePolicy } from "./policy";
+
+/**
+ * 订单评分按档位分：低阶单给得少（避免「反复交木头」刷分），
+ * 高阶/组合单给得多（把玩家拉向深加工）。数值对齐 scoreValues 的量级（大数字口径）。
+ */
+const ORDER_TIER_SCORE: Record<number, number> = { 1: 30, 2: 50, 3: 80, 4: 120 };
+
+export function orderScoreOf(tier: number): number {
+  return ORDER_TIER_SCORE[tier] || ORDER_TIER_SCORE[1];
+}
 
 export interface OrderSummarySink {
   orders: DayOrderEntry[];
@@ -119,18 +131,14 @@ export function orderDeliveredToday(state: GameState, order: OrderInstance): boo
   return !!state.orderDailyCounts[orderDailyKey(state.day, order)];
 }
 
-/** 声望对订单奖励的影响：每 5 点 ±1 金币，上限 +4 / 下限 -2（整数）。 */
-export function orderRepBonus(state: GameState): number {
-  return Math.max(-2, Math.min(4, Math.floor((state.reputation || 0) / 5)));
-}
-
 /** 订单奖励的唯一口径：面板显示与实际到账必须走同一个函数。 */
 export function orderRewardOf(state: GameState, config: Config, order: OrderInstance): number {
+  const pol = activePolicy(state);
   return order.reward
     + techEffect(state, config, "orderBonus")
     + techEffect(state, config, "exchangeBonus")
     + talentEffect(state, "orderBonus")
-    + orderRepBonus(state);
+    + (pol && pol.orderBonus ? pol.orderBonus : 0);
 }
 
 /** 订单只接受玩家手动交付；每种订单每日最多 1 次。 */
@@ -155,11 +163,11 @@ export function completeOrder(
   state.orderDailyCounts[orderDailyKey(state.day, order)] = 1;
   if (state.completedOrderIds.indexOf(order.instanceId) < 0) state.completedOrderIds.push(order.instanceId);
   if (firstRush) {
-    state.reputation += config.orders.rush.repOnDeliver;
-    addLog(state, config, "加急单按期交付，声望 +" + config.orders.rush.repOnDeliver + "。", "money");
+    addLog(state, config, "加急单按期交付，加急奖励按 +" + config.orders.rush.rewardBonusPct + "% 结算。", "money");
   }
   state.orderCounts[order.instanceId] = (state.orderCounts[order.instanceId] || 0) + 1;
   addLog(state, config, "订单完成：" + order.name + "，获得 " + reward + " 金币（本日已交付）。", "money");
+  addScoreFlat(state, config, orderScoreOf(order.tier)); // 评分：按订单档位计分
   const entry: DayOrderEntry = { name: order.name, status: "完成", reward, need: { ...order.need } };
   if (summary) summary.orders.push(entry);
   else state.dayOrders.push(entry);
@@ -180,3 +188,4 @@ export function deliverOrder(state: GameState, config: Config, instanceId: strin
   }
   return completeOrder(state, config, order, null);
 }
+

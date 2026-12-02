@@ -33,10 +33,11 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
-    minWidth: 1024,
-    minHeight: 680,
+    minWidth: 960,
+    minHeight: 540,
     backgroundColor: "#0b1220",
     title: "无尽产线",
+    icon: path.join(__dirname, "icon.ico"),
     autoHideMenuBar: true,
     show: false,
     // 默认全屏；页面加载后会按设置里的「显示模式」再校正一次（窗口模式会退出全屏）。
@@ -64,13 +65,15 @@ function createWindow() {
   return win;
 }
 
+
 app.whenReady().then(() => {
-  // 设置里的「屏幕」选项：页面通过 preload 发来模式名，这里真正切换窗口状态。
-  ipcMain.on("epl:display", (event, mode) => {
+  // 设置里的「屏幕」区：只切全屏/窗口，不碰窗口尺寸——渲染分辨率由页面自己等比缩放。
+  ipcMain.on("epl:display", (event, payload) => {
     const w = BrowserWindow.fromWebContents(event.sender);
     if (!w || w.isDestroyed()) return;
+    const mode = typeof payload === "string" ? payload : payload && payload.mode;
     const wantFull = mode !== "windowed";
-    if (w.isFullScreen() !== wantFull) w.setFullScreen(wantFull);
+    if (wantFull !== w.isFullScreen()) w.setFullScreen(wantFull);
   });
 
   // 「退出游戏」/ ESC 确认退出：页面已自行存档，这里直接结束进程。

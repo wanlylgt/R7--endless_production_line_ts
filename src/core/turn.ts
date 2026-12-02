@@ -28,7 +28,15 @@ export function newGame(config: Config): GameState {
   if (state.coins !== config.start.coins) {
     addLog(state, config, "天赋加成已生效：金币 +" + tb.coin + "。", "tech");
   }
-  addLog(state, config, "随机生成 " + config.map.width + "×" + config.map.height + " 世界地图，共 " + state.map.regions.length + " 个区域；出生地周边已解锁，其余区域需金币解锁。", "info");
+  addLog(state, config, "地图 " + config.map.width + "×" + config.map.height + " · " + state.map.regions.length + " 个区域。", "info");
+  // 开局保底骨架：固定给 伐木场 / 采石场 / 农田，保证前三回合一定能动起来。
+  const starter = config.cards.starterCards || [];
+  starter.forEach((key, i) => {
+    state.hand.push({ id: "s_1_" + i + "_" + key, key, day: 1 });
+  });
+  if (starter.length) {
+    addLog(state, config, "开局赠送 " + starter.length + " 张骨架卡（伐木场 / 采石场 / 农田）。", "draw");
+  }
   drawDailyCards(state, config);
   return state;
 }

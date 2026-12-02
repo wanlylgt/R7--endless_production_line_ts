@@ -486,7 +486,7 @@ export const techs = [
   {
     "id": "commerceCredit",
     "name": "钱庄票号",
-    "desc": "每笔贷款利息 -1（最低 0）。",
+    "desc": "每回合贷款利率 -0.5%（最低 0.2%）。",
     "cost": {
       "coin": 18,
       "ironIngot": 4
@@ -729,7 +729,7 @@ export const techs = [
   {
     "id": "financeCentral",
     "name": "中央银行",
-    "desc": "债务上限 +60，每次贷款利息 -1（最低 0）。",
+    "desc": "信用额度基数 +60，每回合利率 -0.5%（最低 0.2%）。",
     "cost": {
       "coin": 70,
       "machine": 2

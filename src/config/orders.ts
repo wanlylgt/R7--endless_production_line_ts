@@ -145,7 +145,18 @@ export const orders = {
       "need": {
         "furniture": 2
       },
-      "reward": 13,
+      "reward": 20,
+      "tier": 3
+    },
+    {
+      "id": "furnitureSet",
+      "name": "家具套件",
+      "res": "furniture",
+      "need": {
+        "furniture": 2,
+        "cloth": 2
+      },
+      "reward": 26,
       "tier": 3
     },
     {
@@ -155,7 +166,7 @@ export const orders = {
       "need": {
         "tool": 2
       },
-      "reward": 15,
+      "reward": 22,
       "tier": 3
     },
     {
@@ -165,7 +176,7 @@ export const orders = {
       "need": {
         "steel": 4
       },
-      "reward": 17,
+      "reward": 28,
       "tier": 4
     },
     {
@@ -175,7 +186,18 @@ export const orders = {
       "need": {
         "machine": 2
       },
-      "reward": 23,
+      "reward": 44,
+      "tier": 4
+    },
+    {
+      "id": "machineContract",
+      "name": "重工合同",
+      "res": "machine",
+      "need": {
+        "machine": 2,
+        "steel": 2
+      },
+      "reward": 52,
       "tier": 4
     }
   ],
@@ -183,22 +205,19 @@ export const orders = {
     "chancePct": 40,
     "minCycle": 2,
     "rewardBonusPct": 50,
-    "repOnDeliver": 1,
-    "repPenalty": -5,
     "breachCoinPct": 50,
     "blockCycles": 1
   }
 } as const;
 
 export const contracts = {
-  "minDay": 20,
-  "lengthTurns": 10,
+  // 第 8 回合起开始报价，每 5 回合一次。
+  "minDay": 8,
+  "lengthTurns": 6,
   "deliveries": 3,
-  "offerEvery": 7,
+  "offerEvery": 5,
   "offerWindow": 3,
-  "breachRep": -3,
   "breachClaw": 2,
-  "finalRep": 2,
   "goods": [
     {
       "res": "wood",
@@ -262,3 +281,6 @@ export const contracts = {
     }
   ]
 } as const;
+
+
+

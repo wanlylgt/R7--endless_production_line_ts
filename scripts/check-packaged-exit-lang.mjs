@@ -3,9 +3,9 @@ import { spawn, execSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 
-const EXE = "C:/Users/25161/Desktop/workbuddy/R7/release/EndlessProductionLine-0.0.1.exe";
+const EXE = "C:/Users/25161/Desktop/workbuddy/R7/release/EndlessProductionLine.exe";
 const PORT = 9334;
-const IMAGE = "EndlessProductionLine-0.0.1.exe";
+const IMAGE = "EndlessProductionLine.exe";
 const out = [];
 const say = (s) => { console.log(s); out.push(s); };
 
@@ -82,6 +82,9 @@ say("[pkg] 启动 " + JSON.stringify(start) + " 全屏=" + isFull);
 // 2) 设置里切英文
 await ev(cdp, `(() => { const b = document.querySelector('[data-act="settings-open"]'); if (b) b.click(); return true; })()`);
 await sleep(500);
+// 设置改成分页后，「游戏」页的语言按钮需要先切到对应标签。
+await ev(cdp, `(() => { const t = document.querySelector('[data-act="settings-tab"][data-tab="game"]'); if (t) t.click(); return true; })()`);
+await sleep(300);
 const langBtns = JSON.parse(await ev(cdp, `JSON.stringify({ groups: [...document.querySelectorAll('.settings-group')].map(g => g.textContent.trim()), langs: [...document.querySelectorAll('[data-act="settings-lang"]')].map(b => b.dataset.lang) })`));
 await ev(cdp, `(() => { const b = document.querySelector('[data-act="settings-lang"][data-lang="en"]'); if (b) b.click(); return true; })()`);
 await sleep(600);
@@ -108,7 +111,7 @@ for (let i = 0; i < 20; i++) {
 say("[pkg] 退出后进程存活=" + stillRunning() + (exitedAt >= 0 ? "，约 " + exitedAt + "s 内结束" : ""));
 
 const ok = isFull && start.hasHost && start.hasQuit && langBtns.langs.join(",") === "zh,en" &&
-  en.attr === "en" && en.groups[0] === "Display" && esc.shown && exitedAt >= 0;
+  en.attr === "en" && en.groups.includes("Language") && esc.shown && exitedAt >= 0;
 say(ok ? "[pkg] PASS" : "[pkg] FAIL");
 
 try { cdp.close(); } catch {}

@@ -17,8 +17,9 @@ import { techTree } from "./tech";
 import { market } from "./market";
 import { orders } from "./orders";
 import { monopoly } from "./monopoly";
-import { victoryDay } from "./core";
-import { endless } from "./core";
+import { victoryScore, scoreValues, scoreBonus } from "./core";
+import { victoryPaths } from "./victory";
+import { endless, ages } from "./core";
 import { contracts } from "./orders";
 import { resCategories } from "./resources";
 import { achievements } from "./achievements";
@@ -46,7 +47,11 @@ export const CONFIG = {
   market,
   orders,
   monopoly,
-  victoryDay,
+  victoryScore,
+  ages,
+  scoreValues,
+  scoreBonus,
+  victoryPaths,
   endless,
   contracts,
   resCategories,
@@ -58,3 +63,6 @@ export const CONFIG = {
 } as const;
 
 export default CONFIG;
+
+
+

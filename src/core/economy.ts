@@ -1,11 +1,13 @@
-// 阶段 3A：维护费、自动贷款、自动还债、破产判定，不碰 DOM。
-// 与 legacy settleNight 中经济段 + takeLoan + repayDebt 等价。
+// 阶段 3A：维护费 + 信用贷款 + 破产判定，不碰 DOM。
+// 贷款部分已换成「按资产评估给额度、10 回合内还清、逐日复利」的信用制（core/loans.ts）。
 import type { GameState } from "./state";
 import type { Config } from "./config";
 import type { ActiveFacility } from "./production";
 import { facilityDef, effectiveUpkeep, totalUpkeepReduction } from "./facility";
-import { techEffect, talentEffect } from "./effects";
 import { addLog } from "./util";
+import {
+  takeCredit, repayCredit, debtOf, creditAvailable, accrueCredit, loanRatePct
+} from "./loans";
 
 export interface EconomySummary {
   upkeepTarget: number;
@@ -17,32 +19,30 @@ export interface EconomySummary {
   gameOver: boolean;
 }
 
-export function takeLoan(state: GameState, config: Config, auto: boolean, summary: { loans: string[] } | null): boolean {
-  const L = config.balance.loan;
-  if (state.loansToday >= L.maxPerDay) {
-    if (!auto) addLog(state, config, "本回合贷款次数已用完。", "warn");
-    return false;
+/**
+ * 借一笔贷款。
+ * - manual：want 为玩家指定金额，返回实际到账。
+ * - auto：只借到「刚好补上缺口」为止，避免自动借满额度。
+ */
+export function takeLoan(
+  state: GameState, config: Config, auto: boolean,
+  summary: { loans: string[] } | null, want?: number
+): number {
+  const amount = takeCredit(state, config, want ?? config.balance.loan.minCredit, auto);
+  if (amount > 0 && summary) {
+    summary.loans.push((auto ? "自动" : "手动") + "贷款 +" + amount + " 金币");
   }
-  const interest = Math.max(0, L.interest - techEffect(state, config, "loanInterestReduce") - talentEffect(state, "loanInterestReduce"));
-  if (state.debt + L.amount + interest > L.maxDebt + techEffect(state, config, "maxDebtBonus")) {
-    if (!auto) addLog(state, config, "债务上限已满，无法继续贷款。", "warn");
-    return false;
-  }
-  state.coins += L.amount;
-  state.debt += L.amount + interest;
-  state.loansToday += 1;
-  state.loansTotal = (state.loansTotal || 0) + 1;
-  const text = (auto ? "自动" : "手动") + "贷款 +" + L.amount + " 金币，债务 +" + (L.amount + interest);
-  addLog(state, config, text, "money");
-  if (summary) summary.loans.push(text);
-  return true;
+  return amount;
+}
+
+/** 抵押贷（仅黑暗时代）：额度 ×2、15 回合、10%/回合。给机会，但绝不便宜。 */
+export function takeMortgage(state: GameState, config: Config, want: number): number {
+  return takeCredit(state, config, want, false, "mortgage");
 }
 
 export function repayDebt(state: GameState, config: Config, amount: number, auto: boolean): number {
-  const pay = Math.min(amount + techEffect(state, config, "repayBonus"), state.debt, state.coins);
+  const pay = repayCredit(state, config, amount);
   if (pay <= 0) return 0;
-  state.coins -= pay;
-  state.debt -= pay;
   addLog(state, config, (auto ? "自动" : "手动") + "还债 " + pay + " 金币。", "money");
   return pay;
 }
@@ -68,7 +68,12 @@ export function endDayEconomy(state: GameState, config: Config, active: ActiveFa
     summary.upkeepPaid = upkeep;
     state.unpaidDays = 0;
   } else {
-    if (B.loan.autoWhenCannotPay) takeLoan(state, config, true, summary);
+    // 自动救急：只借差额，且受信用额度约束（额度不够就真的周转不过来）。
+    if (B.loan.autoWhenCannotPay) {
+      const gap = upkeep - state.coins;
+      const available = creditAvailable(state, config);
+      if (available > 0) takeLoan(state, config, true, summary, Math.min(gap, available));
+    }
     if (state.coins >= upkeep) {
       state.coins -= upkeep;
       summary.upkeepPaid = upkeep;
@@ -97,9 +102,21 @@ export function endDayEconomy(state: GameState, config: Config, active: ActiveFa
     }
   }
 
-  if (!state.gameOver && state.debt > 0 && state.coins > 0 && summary.loans.length === 0) {
-    summary.repay = repayDebt(state, config, B.debtRepayPerDay, true);
+  // 计息：先把债务滚到当天，再处理还款。
+  const overdueDays = accrueCredit(state, config);
+  if (overdueDays > 0 && !state.gameOver) {
+    addLog(state, config, "有贷款已逾期 " + overdueDays + " 回合，利率翻倍且信用冻结。", "bad");
   }
 
+  if (!state.gameOver && state.debt > 0 && state.coins > 0 && summary.loans.length === 0) {
+    // 逾期状态下强制把可用金币全部拿去抵债。
+    // 自动还款至少跟上当日利息，否则 5%/回合 的高息会让玩家在不知情时滚成死账。
+    const dailyInterest = Math.ceil((state.debt * loanRatePct(state, config)) / 100);
+    const pool = overdueDays > 0 ? state.coins : Math.min(state.coins, Math.max(B.debtRepayPerDay, dailyInterest));
+    summary.repay = repayDebt(state, config, pool, true);
+  }
+
+  state.debt = debtOf(state, config);
+  if (state.gameOver) summary.gameOver = true;
   return summary;
 }

@@ -5,6 +5,7 @@ import { getTile, cellId, type TileView } from "./tile";
 import { techEffect } from "./effects";
 import { facilityDef, facilityOutputs, type FacilityDef } from "./defs";
 import { addLog } from "./util";
+import { addScore } from "./score";
 
 export function monopolyPctBonus(config: Config, base: number): number {
   const M = config.monopoly;
@@ -136,8 +137,10 @@ export function tryMergeUnion(state: GameState, config: Config, tileId: string, 
   }
   state.coins -= cost;
   sq.cells.forEach(t => { state.facilities[t.id].union = size === 3 ? 2 : 1; });
+  addScore(state, config, "union"); // 评分：合并联合体 / 托拉斯是大动作
   const name = size === 3 ? "托拉斯（3×3）" : "联合体（2×2）";
   addLog(state, config, "完成" + name + "合并：" + sq.cells.map(t => t.name).join("、") + "，支付 " + cost + " 金币；成员每项产出永久加成，且不可再拆除。", "tech");
   // 3C 不触发成就检查（checkAchievements），由阶段 6 的编排统一调用。
   return true;
 }
+

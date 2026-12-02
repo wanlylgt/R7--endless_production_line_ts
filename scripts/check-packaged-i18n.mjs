@@ -3,9 +3,9 @@ import { spawn, execSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 
-const EXE = "C:/Users/25161/Desktop/workbuddy/R7/release/EndlessProductionLine-0.0.1.exe";
+const EXE = "C:/Users/25161/Desktop/workbuddy/R7/release/EndlessProductionLine.exe";
 const PORT = 9336;
-const IMAGE = "EndlessProductionLine-0.0.1.exe";
+const IMAGE = "EndlessProductionLine.exe";
 const out = [];
 const say = (s) => { console.log(s); out.push(s); };
 

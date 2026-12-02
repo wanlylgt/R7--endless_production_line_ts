@@ -1,4 +1,4 @@
-// 背景音乐：十首 AI 生成的完整编曲曲目（Opus/WebM，约 128kbps），循环播放、淡入淡出切换。
+// 背景音乐：十首 AI 生成的完整编曲（Opus/WebM，约 128kbps），循环播放；切歌是「硬停 1 秒再开播」，不做淡入淡出。
 // 音频文件在 assets/music/*.webm，经 Vite 资产管线随包分发。
 
 import folkUrl from "../../assets/music/folk.webm";
@@ -31,7 +31,7 @@ const TRACKS: Record<string, TrackMeta & { url: string }> = {
   downfall:    { id: "downfall",    name: "落魄抒情", desc: "手风琴 · 口琴 · 雨夜街头", url: downfallUrl }
 };
 
-const FADE_SEC = 1.2;
+const SWITCH_GAP_MS = 1000;
 
 let audio: HTMLAudioElement | null = null;
 let gain: GainNode | null = null;
@@ -40,7 +40,7 @@ let enabled = false;
 let playing = false;
 let vol = 0.5;
 let trackId = "folk";
-let fadeTimer: ReturnType<typeof setInterval> | null = null;
+let switchTimer: ReturnType<typeof setTimeout> | null = null;
 
 function ensureAudio(): boolean {
   if (audio) return true;
@@ -74,22 +74,14 @@ function applyVolume(v: number): void {
   else if (audio) audio.volume = Math.max(0, Math.min(1, v));
 }
 
-function fadeTo(target: number, ms: number, done?: () => void): void {
-  if (!ac || !gain) {
-    if (audio) audio.volume = target;
-    if (done) done();
-    return;
+function fadeTo(target: number): void {
+  // 不再做淡入淡出：音量直接到位，切歌靠「停 1 秒再响」而不是叠化。
+  if (gain && ac) {
+    gain.gain.cancelScheduledValues(ac.currentTime);
+    gain.gain.value = target;
+  } else if (audio) {
+    audio.volume = Math.max(0, Math.min(1, target));
   }
-  const start = gain.gain.value;
-  const t0 = ac.currentTime;
-  gain.gain.cancelScheduledValues(t0);
-  gain.gain.setValueAtTime(start, t0);
-  gain.gain.linearRampToValueAtTime(target, t0 + ms / 1000);
-  if (fadeTimer) clearInterval(fadeTimer);
-  fadeTimer = setTimeout(() => {
-    fadeTimer = null;
-    if (done) done();
-  }, ms + 30) as unknown as ReturnType<typeof setInterval>;
 }
 
 function loadTrack(id: string): boolean {
@@ -107,22 +99,24 @@ function start(): void {
   if (ac && ac.state === "suspended") void ac.resume();
   if (!audio) return;
   if (!audio.src) loadTrack(trackId);
-  applyVolume(0);
+  fadeTo(vol);
   const p = audio.play();
   if (p && typeof p.catch === "function") {
     p.catch(() => { /* 自动播放策略拦截：等待下一次用户手势再试 */ });
   }
   playing = true;
-  fadeTo(vol, FADE_SEC * 1000);
 }
 
 function stop(): void {
+  if (switchTimer) {
+    // 停在切歌间隙里：先把待播曲目装好，避免下次开播放回上一首。
+    clearTimeout(switchTimer);
+    switchTimer = null;
+    loadTrack(trackId);
+  }
   if (!audio || !playing) return;
-  const a = audio;
   playing = false;
-  fadeTo(0, FADE_SEC * 600, () => {
-    if (!playing) a.pause();
-  });
+  audio.pause();
 }
 
 export const BGM = {
@@ -139,16 +133,19 @@ export const BGM = {
     if (!TRACKS[id] || id === trackId) return;
     trackId = id;
     if (playing) {
-      const wasPlaying = playing;
-      stop();
-      setTimeout(() => {
+      // 直接停 -> 静 1 秒 -> 换曲开播（用户要求不要淡入淡出）
+      playing = false;
+      if (switchTimer) clearTimeout(switchTimer);
+      if (audio) audio.pause();
+      switchTimer = setTimeout(() => {
+        switchTimer = null;
         if (!audio) return;
+        // 间隙里若被 resumeIfEnabled 抢先续播上一首，这里先停掉再换源，避免「旧曲在响、状态却是新曲」。
+        audio.pause();
+        playing = false;
         loadTrack(trackId);
-        if (wasPlaying && enabled) {
-          playing = false;
-          start();
-        }
-      }, FADE_SEC * 600 + 50);
+        if (enabled) start();
+      }, SWITCH_GAP_MS);
     } else {
       loadTrack(trackId);
     }

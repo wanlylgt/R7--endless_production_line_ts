@@ -6,6 +6,8 @@ import { getTile, facilityTiles } from "./tile";
 import { facilityDef, attachmentList, type AttachmentDef, type FacilityDef } from "./defs";
 import { makeInputSlots } from "./map";
 import { getRes, addRes, canAfford, spendCost, addLog, resName } from "./util";
+import { addScore, addScoreFlat } from "./score";
+import { activePolicy } from "./policy";
 
 export interface HandCard {
   id: string;
@@ -64,7 +66,9 @@ export function drawDailyCards(state: GameState, config: Config, rng: () => numb
   const space = Math.max(0, config.handLimit - state.hand.length);
   const take = Math.min(keys.length, space);
   for (let i = 0; i < take; i++) {
-    state.hand.push({ id: "c_" + state.day + "_" + i + "_" + keys[i], key: keys[i], day: state.day });
+    // 序号保证唯一：同一天二次发牌（无尽模式开局、读档补发）也不会撞 id。
+    state.cardSeq = (state.cardSeq || 0) + 1;
+    state.hand.push({ id: "c_" + state.day + "_" + state.cardSeq + "_" + keys[i], key: keys[i], day: state.day });
   }
   if (keys.length > take) {
     addLog(state, config, "手牌已满，本回合少发 " + (keys.length - take) + " 张。", "warn");
@@ -89,10 +93,9 @@ export function drawDailyCards(state: GameState, config: Config, rng: () => numb
     rare = 1;
     addLog(state, config, "路过的商队塞给你一张「贸易站」契约（小概率补发）。", "draw");
   }
-  const deckName = (config.decks as unknown as Record<string, { name: string }>)[state.era]?.name || state.era;
   addLog(
     state, config,
-    "第 " + state.day + " 回合发牌 " + take + " 张设施卡" + (extra ? " + 1 张器物卡" : "") + (rare ? " + 1 张贸易站" : "") + "（" + deckName + "固定牌表）。",
+    "第 " + state.day + " 回合发牌 " + take + " 张设施卡" + (extra ? " + 1 张器物卡" : "") + (rare ? " + 1 张贸易站" : "") + "。",
     "draw"
   );
 }
@@ -135,6 +138,22 @@ export function buildFacility(state: GameState, config: Config, tileId: string, 
   };
   state.hand = state.hand.filter(c => c.id !== cardId);
   addLog(state, config, "在 " + tile.name + " 建成 " + def.name + "。", "info");
+  // 评分按「格子」只记一次：同一格拆了重建不再加分（堵住刷分），
+  // 但任何一格第一次建成都照常 +30，不会误伤正常建造。
+  const scored = state.scoredTiles || (state.scoredTiles = []);
+  if (scored.indexOf(tileId) < 0) {
+    scored.push(tileId);
+    addScore(state, config, "facility");
+  }
+  // 首次建成贸易站时讲一次联合体 / 托拉斯，否则很多玩家整局都不知道有这个机制。
+  if (card.key === "trade" && !state.unionHintShown) {
+    state.unionHintShown = true;
+    addLog(
+      state, config,
+      "贸易站可 2×2 合并为「联合体」、3×3 合并为「托拉斯」，需先研究垄断科技。",
+      "tech"
+    );
+  }
   return true;
 }
 
@@ -224,11 +243,23 @@ export function removeFacility(state: GameState, config: Config, tileId: string)
 
 export function discardCard(state: GameState, config: Config, cardId: string): boolean {
   if (state.phase !== "day" || state.gameOver) return false;
-  const card = state.hand.find(c => c.id === cardId);
-  if (!card) return false;
+  // 按「第一张匹配」删除，而不是按 id 全量过滤：手牌里若出现重复 id（同一天重复发牌、
+  // 拆除回手牌），旧写法会把同名的一整叠一起弃掉，玩家看到的就是「一次弃了 n 张」。
+  const idx = state.hand.findIndex(c => c.id === cardId);
+  if (idx < 0) return false;
+  const card = state.hand[idx];
   const name = cardName(config, card);
-  state.hand = state.hand.filter(c => c.id !== cardId);
-  addLog(state, config, "弃掉 1 张 " + name + "，腾出手牌空间。", "info");
+  state.hand.splice(idx, 1);
+  // 弃牌不是纯亏：换 2 金币，避免手牌满时的死局。
+  const gold = config.cards.discardGold || 0;
+  if (gold > 0) state.coins += gold;
+  addLog(
+    state, config,
+    gold > 0
+      ? "弃掉 1 张 " + name + "，换得 " + gold + " 金币（腾出手牌空间）。"
+      : "弃掉 1 张 " + name + "，腾出手牌空间。",
+    "info"
+  );
   return true;
 }
 
@@ -346,13 +377,32 @@ export function upgradeFacility(state: GameState, config: Config, tileId: string
     addLog(state, config, "升级到 " + next.name + " 需先解锁前置科技。", "warn");
     return false;
   }
-  if (!canAfford(state, next.cost || {})) {
+  // 工业政策「工坊之政」：升级费 -25%（逐项向上取整到整数，最低 0）。
+  const pol = activePolicy(state);
+  const discount = pol && pol.upgradeDiscountPct ? pol.upgradeDiscountPct : 0;
+  let cost: Record<string, number> = { ...(next.cost || {}) };
+  if (discount > 0) {
+    const scaled: Record<string, number> = {};
+    Object.keys(cost).forEach(k => {
+      scaled[k] = Math.max(0, Math.ceil(cost[k] * (100 - discount) / 100));
+    });
+    cost = scaled;
+  }
+  if (!canAfford(state, cost)) {
     addLog(state, config, "资源不足，无法升级到 " + next.name + "。", "warn");
     return false;
   }
-  spendCost(state, next.cost || {});
+  spendCost(state, cost);
   tile.facility.level = level + 1;
   addLog(state, config, tile.name + " 的 " + def.name + " 升级为 " + next.name + "。", "tech");
+  // 升级加分：同一格同一阶段只记一次（scoredTiles 里用 "tileId@level" 标记），
+  // 拆掉重建只能拿到第 1 级的建造分，再升上去要重新付费，不存在刷分空间。
+  const mark = tileId + "@" + tile.facility.level;
+  const scored = state.scoredTiles || (state.scoredTiles = []);
+  if (scored.indexOf(mark) < 0) {
+    scored.push(mark);
+    addScoreFlat(state, config, (tile.facility.level - 1) * 20);
+  }
   return true;
 }
 
@@ -427,3 +477,4 @@ export function facilityStageName(def: FacilityDef, level: number): string {
   const idx = Math.max(0, Math.min(level || 1, def.upgrades.length) - 1);
   return def.upgrades[idx] ? def.upgrades[idx].name : "—";
 }
+

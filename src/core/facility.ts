@@ -10,6 +10,7 @@ import {
 } from "./defs";
 import { fatigueInfo } from "./fatigue";
 import { applyUnionAndWonderBonus } from "./monopoly";
+import { activePolicy } from "./policy";
 
 export { facilityDef, facilityOutputs };
 
@@ -75,7 +76,12 @@ export function marketSellPrice(state: GameState, config: Config, key: string): 
   const buy = prices[key] || 0;
   const base = sellPrices[key];
   if (!buy || !base) return 0;
-  const bonus = techEffect(state, config, "sellBonus") + talentEffect(state, "sellBonus");
+  // 「市集制度 / 商业行会」的卖出加成只作用于加工品与商品，不作用于原料。
+  // 原因：加成是每单位固定 +N，而加工是 4→2，若原料也吃加成，就会
+  // 「卖 4 原料」比「卖 2 成品」更值钱，把整条加工链变成负收益。
+  const raw = (config.resCategories as unknown as Record<string, { res: readonly string[] }>).raw;
+  const isRaw = (raw?.res || []).indexOf(key) >= 0;
+  const bonus = isRaw ? 0 : techEffect(state, config, "sellBonus") + talentEffect(state, "sellBonus");
   return Math.min(buy, base + bonus);
 }
 
@@ -145,6 +151,12 @@ export function computeOutputs(state: GameState, config: Config, tile: TileView 
     Object.keys(outputs).forEach(res => { outputs[res] = Math.max(1, outputs[res] - 1); });
   }
   applyUnionAndWonderBonus(state, config, facility, def, outputs);
+  // 时代政策（农业）：只对采集粮食 / 纤维的两类农业设施生效，不影响加工链。
+  const pol = activePolicy(state);
+  if (pol && pol.farmBonus) {
+    if (facility.key === "farm" && typeof outputs.grain === "number") outputs.grain += pol.farmBonus;
+    if (facility.key === "hempField" && typeof outputs.fiber === "number") outputs.fiber += pol.farmBonus;
+  }
   return outputs;
 }
 

@@ -7,34 +7,34 @@ export const eras = {
     "key": "pioneer",
     "name": "开荒期",
     "startDay": 1,
-    "endDay": 40,
+    "endDay": 18,
     "minEvents": 3
   },
   "growth": {
     "key": "growth",
     "name": "成长期",
-    "startDay": 41,
-    "endDay": 120,
+    "startDay": 19,
+    "endDay": 50,
     "minEvents": 4
   },
   "expansion": {
     "key": "expansion",
     "name": "扩张期",
-    "startDay": 121,
-    "endDay": 240,
+    "startDay": 51,
+    "endDay": 100,
     "minEvents": 4
   },
   "monopoly": {
     "key": "monopoly",
     "name": "垄断期",
-    "startDay": 241,
+    "startDay": 101,
     "endDay": 9999,
     "minEvents": 4
   }
 } as const;
 
 export const fatigue = {
-  "startDay": 41,
+  "startDay": 17,
   "threshold": 4,
   "richThreshold": 8,
   "recoverPerNight": 1
@@ -43,6 +43,8 @@ export const fatigue = {
 export const events = {
   "chancePct": 8,
   "pityStreak": 10,
+  // 灾害类（kind=urgent）只在开荒期之后才进池，前 12 回合不烧玩家的产线。
+  "urgentFromDay": 12,
   "tradeTensionPct": 4,
   "tradeTensionCap": 20,
   // 宝石引来的访客（第 12 条）：身上有宝石才可能来，宝石越多概率越高（8% 底 + 每颗 12%，封顶 72%）。
@@ -78,7 +80,7 @@ export const events = {
               "res": {
                 "grain": -4
               },
-              "rep": 2
+              "score": 150
             }
           },
           {
@@ -104,14 +106,15 @@ export const events = {
             },
             "effect": {
               "coins": -3,
-              "rep": 2
+              "res": {
+                "plank": 2
+              }
             }
           },
           {
             "label": "收取过路费",
             "effect": {
               "coins": 4,
-              "rep": -1
             }
           }
         ]
@@ -188,7 +191,9 @@ export const events = {
             },
             "effect": {
               "coins": -8,
-              "rep": 1
+              "res": {
+                "tool": 1
+              }
             }
           },
           {
@@ -227,13 +232,11 @@ export const events = {
                 "grain": -4,
                 "fiber": 4
               },
-              "rep": 1
             }
           },
           {
             "label": "婉拒",
             "effect": {
-              "rep": -1
             }
           }
         ]
@@ -254,14 +257,12 @@ export const events = {
             },
             "effect": {
               "coins": -4,
-              "rep": 1
             }
           },
           {
             "label": "一把火烧干净，认了",
             "effect": {
               "coins": -10,
-              "rep": -1
             }
           }
         ]
@@ -285,13 +286,11 @@ export const events = {
                 "food": -3
               },
               "coins": 15,
-              "rep": 1
             }
           },
           {
             "label": "稳妥推掉这单",
             "effect": {
-              "rep": 1
             }
           }
         ]
@@ -342,7 +341,6 @@ export const events = {
                 "stone": -2,
                 "food": 3
               },
-              "rep": 1
             }
           },
           {
@@ -393,7 +391,6 @@ export const events = {
             },
             "effect": {
               "coins": -10,
-              "rep": 2,
               "res": {
                 "tool": 2
               }
@@ -456,7 +453,6 @@ export const events = {
               "res": {
                 "wood": -5
               },
-              "rep": -1
             }
           }
         ]
@@ -474,14 +470,12 @@ export const events = {
             "label": "带人上门讨",
             "effect": {
               "coins": 9,
-              "rep": -1
             }
           },
           {
             "label": "记成坏账",
             "effect": {
               "coins": -5,
-              "rep": 1
             }
           }
         ]
@@ -499,13 +493,11 @@ export const events = {
             "label": "趁低息拆借周转",
             "effect": {
               "coins": 7,
-              "rep": -1
             }
           },
           {
             "label": "按兵不动",
             "effect": {
-              "rep": 1
             }
           }
         ]
@@ -556,7 +548,6 @@ export const events = {
                 "stone": -2,
                 "food": 3
               },
-              "rep": 1
             }
           },
           {
@@ -621,7 +612,6 @@ export const events = {
                   "pct": 100,
                   "effect": {
                     "coins": -30,
-                    "rep": -2
                   }
                 }
               ]
@@ -729,7 +719,6 @@ export const events = {
         },
         {
           "label": "让他在门外等着",
-          "effect": { "rep": -1 }
         }
       ]
     },
@@ -751,7 +740,6 @@ export const events = {
         },
         {
           "label": "什么都不要，送客",
-          "effect": { "rep": 1 }
         }
       ]
     },
@@ -773,7 +761,6 @@ export const events = {
         },
         {
           "label": "照章纳税，不沾这趟浑水",
-          "effect": { "rep": 2 }
         }
       ]
     },
@@ -795,7 +782,6 @@ export const events = {
         },
         {
           "label": "把宝石留在自己手里，婉谢",
-          "effect": { "rep": 3 }
         }
       ]
     },
@@ -818,10 +804,12 @@ export const events = {
           "effect": { "coins": -20 }
         },
         {
-          "label": "硬扛一夜（声望 -2）",
-          "effect": { "rep": -2 }
+          "label": "硬扛一夜（损失 15 金币）",
+          "effect": { "coins": -15 }
         }
       ]
     }
   ]
 } as const;
+
+

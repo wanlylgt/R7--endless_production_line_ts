@@ -429,7 +429,7 @@ export const talents = {
             "loanInterestReduce": 1,
             "coin": 2
           },
-          "desc": "贷款利息 -1 · 金币 +2/级"
+          "desc": "贷款利率 -0.5%/回合 · 金币 +2/级"
         },
         {
           "id": "co_d3",

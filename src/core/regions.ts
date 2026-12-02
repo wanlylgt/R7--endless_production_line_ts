@@ -3,6 +3,7 @@ import type { GameState } from "./state";
 import type { Config } from "./config";
 import { techEffect, talentEffect } from "./effects";
 import { addLog } from "./util";
+import { addScore } from "./score";
 
 export interface RegionRef {
   id: string;
@@ -40,6 +41,7 @@ export function unlockRegion(state: GameState, config: Config, regionId: string,
   }
   state.unlockedRegions.push(regionId);
   addLog(state, config, "解锁区域：" + region.name + (cost ? "（花费 " + cost + " 金币）" : "") + "。", "tech");
+  addScore(state, config, "region");
   return true;
 }
 
@@ -52,3 +54,4 @@ export function unlockNearestRegions(state: GameState, config: Config, n: number
   });
   locked.slice(0, n).forEach(r => { unlockRegion(state, config, r.id, true); });
 }
+

@@ -4,6 +4,8 @@ import type { GameState } from "./state";
 import type { Config } from "./config";
 import { getRes, addRes, canAfford, addLog, resName } from "./util";
 import { facilityDef } from "./defs";
+import { addScoreFlat } from "./score";
+import { POLICY_DEFS, policyById, policyOfferedFor } from "./policy";
 
 export interface EventOptionDef {
   label: string;
@@ -13,7 +15,6 @@ export interface EventOptionDef {
 
 export interface EventEffect {
   coins?: number;
-  rep?: number;
   res?: Record<string, number>;
   droughtDays?: number;
   loseMaxStock?: number;
@@ -24,6 +25,10 @@ export interface EventEffect {
   grantCard?: { key: string; count?: number };
   /** 直接获得若干件器物（进器物栏，不占手牌），如地主给的化肥 / 官府的官盐引。 */
   grantArtifact?: { key: string; count?: number };
+  /** 直接加经营评分（庆典、名声这类「花钱换声望」的选项）。 */
+  score?: number;
+  /** 选择一项时代政策（政策事件专用）。 */
+  policy?: string;
 }
 
 export interface GameEventDef {
@@ -68,7 +73,44 @@ export function eraKeyOfDay(config: Config, day: number): string {
   return "monopoly";
 }
 
+/** 时代政策事件的前缀：id 形如 "__policy:growth"。 */
+export const POLICY_EVENT_PREFIX = "__policy:";
+
+/**
+ * 时代政策三选一（第 19 / 51 / 101 回合进入新时代时弹一次）。
+ * 复用事件卡 UI：desc 说明当前时代，三个选项各对应一条政策，
+ * 选择结果写进 state.eraPolicy（只保留最近一次，不叠加）。
+ */
+export function makePolicyEvent(config: Config, eraKey: string): GameEventDef {
+  const era = (config.eras as unknown as Record<string, { name: string }>)[eraKey];
+  return {
+    id: POLICY_EVENT_PREFIX + eraKey,
+    title: "时代更替 · 政策抉择",
+    icon: "📜",
+    kind: "opportunity",
+    desc:
+      "你的事业进入了「" + (era ? era.name : eraKey) + "」。往哪边使力，这一年就按哪边的规矩走：" +
+      "农业稳住粮仓，工业压低成本，商业放大订单。政策只保留最近一次选择，下次时代更替还能重选。",
+    options: POLICY_DEFS.map(p => ({
+      label: p.name + "（" + p.desc + "）",
+      effect: { policy: p.id } as EventEffect
+    }))
+  };
+}
+
+/** 结算时调用：跨进新时代且还没选过政策，就弹三选一（已有事件在弹时不叠加）。 */
+export function maybePreparePolicy(state: GameState, config: Config): void {
+  if (state.pendingEvent) return;
+  const eraKey = eraKeyOfDay(config, state.day);
+  if (eraKey === "pioneer") return;
+  if (policyOfferedFor(state, eraKey)) return;
+  state.pendingEvent = { id: POLICY_EVENT_PREFIX + eraKey, day: state.day };
+}
+
 export function eventById(config: Config, id: string): GameEventDef | null {
+  if (id.indexOf(POLICY_EVENT_PREFIX) === 0) {
+    return makePolicyEvent(config, id.slice(POLICY_EVENT_PREFIX.length));
+  }
   if (NOTICE_EVENTS[id]) return NOTICE_EVENTS[id];
   const visitors = (config.events as unknown as { visitors?: GameEventDef[] }).visitors || [];
   const v = visitors.find(e => e.id === id);
@@ -150,7 +192,13 @@ export function maybePrepareEvent(state: GameState, config: Config, rng: () => n
   if (!trigger && state.eventStreak >= config.events.pityStreak) trigger = true;
   if (!trigger && need > 0 && remainingNights < need) trigger = true;
   if (!trigger) return;
-  const usable = (list: GameEventDef[]) => list.filter(e => !e.requireFacility || hasFacility(state, e.requireFacility));
+  const urgentFrom = (config.events as unknown as { urgentFromDay?: number }).urgentFromDay || 0;
+  const usable = (list: GameEventDef[]) => list.filter(e => {
+    if (e.requireFacility && !hasFacility(state, e.requireFacility)) return false;
+    // 灾害类（urgent）在开荒前期不出现：新玩家刚建两座就被火烧，等于劝退。
+    if (e.kind === "urgent" && state.day < urgentFrom) return false;
+    return true;
+  });
   const unseen = usable(pool).filter(e => state.eventSeenIds.indexOf(e.id) < 0);
   const candidates = unseen.length ? unseen : usable(pool);
   if (!candidates.length) return;
@@ -177,9 +225,6 @@ export function previewEffect(config: Config, effect: EventEffect): PreviewPart[
     if (typeof e.coins === "number") {
       lines.push({ text: (e.coins > 0 ? "+" : "") + e.coins + " 金币", tone: e.coins > 0 ? "gain" : "cost" });
     }
-    if (typeof e.rep === "number") {
-      lines.push({ text: "声望 " + (e.rep > 0 ? "+" : "") + e.rep, tone: e.rep > 0 ? "gain" : "cost" });
-    }
     if (e.res) {
       Object.keys(e.res).forEach(k => {
         const n = e.res![k];
@@ -205,6 +250,13 @@ export function previewEffect(config: Config, effect: EventEffect): PreviewPart[
     if (e.grantArtifact) {
       const adef = (config.attachments as unknown as { id: string; name: string }[]).find(a => a.id === e.grantArtifact!.key);
       lines.push({ text: "获得 " + (e.grantArtifact.count || 1) + " 件「" + (adef ? adef.name : e.grantArtifact.key) + "」器物", tone: "gain" });
+    }
+    if (typeof e.score === "number" && e.score !== 0) {
+      lines.push({ text: "经营评分 +" + e.score, tone: "gain" });
+    }
+    if (e.policy) {
+      const p = policyById(e.policy);
+      lines.push({ text: "时代政策：" + (p ? p.name : e.policy) + "（" + (p ? p.desc : "") + "）", tone: "gain" });
     }
     return lines;
   };
@@ -259,10 +311,6 @@ export function applyEventEffect(
       state.coins += e.coins;
       if (e.coins) texts.push("金币 +" + e.coins);
     }
-  }
-  if (typeof e.rep === "number") {
-    state.reputation += e.rep;
-    texts.push("声望 " + (e.rep > 0 ? "+" : "") + e.rep);
   }
   if (e.res) {
     Object.keys(e.res).forEach(k => {
@@ -327,6 +375,18 @@ export function applyEventEffect(
     const adef = (config.attachments as unknown as { id: string; name: string }[]).find(a => a.id === e.grantArtifact!.key);
     for (let i = 0; i < count; i++) state.artifacts.push(e.grantArtifact.key);
     texts.push("获得 " + count + " 件「" + (adef ? adef.name : e.grantArtifact.key) + "」，已放入器物栏");
+  }
+  if (typeof e.score === "number" && e.score !== 0) {
+    const gain = addScoreFlat(state, config, e.score);
+    if (gain) texts.push("经营评分 +" + gain);
+  }
+  if (e.policy) {
+    const p = policyById(e.policy);
+    if (p) {
+      // 只保留最近一次选择：新时代的政策会覆盖旧政策，不叠加。
+      state.eraPolicy = { era: eraKeyOfDay(config, state.day), id: p.id };
+      texts.push("时代政策生效：" + p.name + "（" + p.desc + "）");
+    }
   }
 }
 

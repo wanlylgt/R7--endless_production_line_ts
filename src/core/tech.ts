@@ -3,6 +3,7 @@ import type { GameState } from "./state";
 import type { Config } from "./config";
 import { canAfford, spendCost, addLog } from "./util";
 import { unlockNearestRegions } from "./regions";
+import { addScore } from "./score";
 
 export interface TechDef {
   id: string;
@@ -67,6 +68,7 @@ export function unlockTech(state: GameState, config: Config, id: string): boolea
   }
   spendCost(state, tech.cost);
   state.unlockedTechs.push(id);
+  addScore(state, config, "tech");
 
   const eff = tech.effects;
   if (typeof eff.unlockRegions === "number") unlockNearestRegions(state, config, eff.unlockRegions);
@@ -91,3 +93,4 @@ export function unlockTech(state: GameState, config: Config, id: string): boolea
   addLog(state, config, "解锁科技：" + tech.name + "。", "tech");
   return true;
 }
+

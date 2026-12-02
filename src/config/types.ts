@@ -98,7 +98,6 @@ export interface EventOption {
   require?: Record<string, number>;
   effect: {
     coins?: number;
-    rep?: number;
     res?: Record<string, number>;
     droughtDays?: number;
     loseMaxStock?: number;
